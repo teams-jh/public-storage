@@ -395,6 +395,48 @@ class LyricsTests(unittest.TestCase):
         self.assertEqual(config["input_folder"], "eng_pop")
         self.assertEqual(config["output_folder"], "result/eng_pop")
 
+    def test_eng_pop_renders_japanese_in_single_and_merged_videos(self):
+        import lyrics_merge
+        from PIL import ImageDraw
+
+        config = video.settings("eng_pop")
+        font = video.find_font(config, None)
+        try:
+            japanese_font = video.find_font(video.settings("ja_pop"), None, source=True)
+        except ValueError:
+            self.skipTest("일본어 글꼴이 설치되어 있지 않아요.")
+        ffmpeg = video.find_ffmpeg()
+        args = argparse.Namespace(offline=True, prepare_only=False, font=None, rect=config["rect"])
+        cue = dict(start=0, end=1, ja="春が来た", ko="봄이 왔어요")
+        original_text = ImageDraw.ImageDraw.text
+        calls = []
+
+        def record_text(draw, position, text, **kwargs):
+            calls.append((position[1], text, kwargs["font"].path))
+            return original_text(draw, position, text, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            mp3 = folder / "song.mp3"
+            image = mp3.with_suffix(".png")
+            Image.new("RGB", (640, 360), "black").save(image)
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", str(mp3)], check=True)
+            path = mp3.with_suffix(".lyrics.json")
+            video.save_json(path, dict(source_language="ja", display_languages=["ko", "ja"], cues=[cue]))
+            original = path.read_bytes()
+            single = folder / "single.mp4"
+            merged = folder / "merged.mp4"
+            with patch.object(ImageDraw.ImageDraw, "text", new=record_text):
+                video.render_video(ffmpeg, mp3, image, single, args, config, args.rect, font)
+                lyrics_merge.merge_folder(ffmpeg, [(mp3, image)], merged, args, config, (), sample_rate=44100, count=1)
+            self.assertTrue(single.is_file())
+            self.assertTrue(merged.is_file())
+            self.assertEqual(path.read_bytes(), original)
+            expected = [(cue["ja"], japanese_font), (cue["ko"], font)]
+            self.assertEqual([(text, face) for _, text, face in calls[::2]], expected * 2)
+            self.assertLess(calls[0][0], calls[2][0])
+            self.assertLess(calls[4][0], calls[6][0])
+
     def test_eng_pop_mp4_sync_and_silent_repeat(self):
         config = video.settings("eng_pop")
         with patch.object(video, "settings", return_value=config):

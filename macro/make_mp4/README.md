@@ -4,7 +4,7 @@
 
 - `make_mp4.py`: `merge_1hour` 폴더의 MP3·이미지를 사용해요. 가사 없이 곡 전체를 반복해 1시간을 초과하는 `result/이름.mp4`를 만들어요. 기존처럼 FFmpeg만 있으면 실행할 수 있어요.
 - `make_k_pop.py`: `k_pop` 폴더의 MP3·이미지로 한영 가사 영상과 1시간 반복 영상을 만들어요. 결과는 `result/k_pop`에 저장해요.
-- `make_eng_pop.py`: `eng_pop` 폴더의 MP3·이미지로 영어 가사 아래에 더 작은 한글 번역을 넣어요. 결과는 `result/eng_pop`에 저장해요.
+- `make_eng_pop.py`: `eng_pop` 폴더의 MP3·이미지로 영어 또는 일본어 가사와 한글 번역을 넣어요. 결과는 `result/eng_pop`에 저장해요.
 
 `make_k_pop.py`와 `make_eng_pop.py`로 새로 만드는 영상은 합치기 영상과 같은 방식으로 곡 전체의 음량을 측정해 맞춰요. 곡 안의 강약은 유지하고, 목표 음량은 -16 LUFS, 오디오 인코딩 전 피크 상한은 -2 dBTP예요. 피크가 큰 곡은 목표 음량보다 작게 들릴 수 있어요. 두 값은 `src/constants/global_constants.ts`의 `MAKE_POP_MERGE_TARGET_LOUDNESS_LUFS`, `MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP`에서 함께 조절해요. 반복 영상도 보정한 한 곡 영상을 사용해요.
 
@@ -18,10 +18,10 @@
 python .\make_k_pop_merge.py             # 음원 옆에 없는 가사 JSON만 만들어요
 python .\make_k_pop_merge.py --merge     # 기존 가사 JSON으로 1시간 이상 재생되는 영상을 만들어요
 python .\make_k_pop_merge.py --merge 2   # 곡 묶음을 2회 반복해요
-python .\make_eng_pop_merge.py --merge   # 영어 원문과 한글 번역으로 1시간 이상 재생되는 영상을 만들어요
+python .\make_eng_pop_merge.py --merge   # 영어 또는 일본어 가사와 한글 번역으로 영상을 만들어요
 ```
 
-두 스크립트의 옵션은 같아요. `--merge`로 영상을 만들려면 묶음의 모든 곡에 이미지와 한영 가사 JSON이 있어야 해요. 곡 사이에 무음을 추가하지 않아요. 이미지 크기가 다르면 첫 곡의 이미지 크기에 맞춰 비율을 유지하고 남는 공간을 검게 채워요.
+두 스크립트의 옵션은 같아요. `--merge`로 영상을 만들려면 묶음의 모든 곡에 이미지와 가사 JSON이 있어야 해요. 곡 사이에 무음을 추가하지 않아요. 이미지 크기가 다르면 첫 곡의 이미지 크기에 맞춰 비율을 유지하고 남는 공간을 검게 채워요.
 
 곡을 준비할 때 음원·가사 JSON·배경 이미지의 전체 경로를 보여줘요. 오류가 나면 같은 경로와 원인을 함께 표시해요.
 
@@ -58,6 +58,8 @@ python .\make_eng_pop.py 3    # 없는 가사 JSON만
 영어 음성을 인식하고 한글로 번역해요. 영어를 위에, 한글을 영어 크기의 85%로 아래에 표시해요. 이전·현재·다음 최대 3개 가사, 주변 가사 불투명도 0.25, 줄바꿈 없이 글자 축소, 다음 발화 시작 시 전환, 곡 사이 3초 무음, 동동체 굵은 글자와 흰 테두리는 한국어 음악과 같아요. 미리보기 PNG는 만들지 않아요.
 
 기본 실행은 `result/eng_pop/곡이름.mp4`와 `result/eng_pop/곡이름_1hour.mp4`를 만들어요. 가사 JSON은 음원 옆의 `eng_pop/곡이름.lyrics.json`에 `en`(원문), `ko`(번역), `start`, `end`로 저장해요. `--offline`, `--force`, `--prepare-only`, `--dry-run`, `--folder`, `--font`, `--rect`, `--translation-backend` 등 나머지 옵션도 같아요.
+
+`make_eng_pop.py`와 `make_eng_pop_merge.py`에 일본어 가사 JSON을 넣으면 일본어(`ja`)를 위에, 한국어(`ko`)를 아래에 표시해요. `display_languages`에서 두 언어의 순서가 달라도 화면에는 일본어부터 나와요. 일본어는 전용 글꼴로 표시해요. `--font`로 직접 지정하는 경우 한글과 일본어를 모두 지원하는 글꼴을 사용해 주세요.
 
 음성 인식 모델은 기존 캐시를 재사용해요. 영어→한글 번역에는 [facebook/nllb-200-distilled-600M](https://huggingface.co/facebook/nllb-200-distilled-600M)을 사용하며 첫 실행에는 별도로 내려받아 캐시에 보관해요. `MAKE_ENG_POP_LYRICS_CONFIG`에서 입력·출력 폴더와 언어·번역 모델을 관리하고 나머지 모양과 반복 설정은 `MAKE_K_POP_LYRICS_CONFIG`를 공유해요.
 

@@ -21,6 +21,7 @@ from lyrics_video import (
     read_lyrics_data,
     render_track_frames,
     settings,
+    track_lyrics_config,
 )
 from make_mp4 import find_ffmpeg, global_number, global_string, matching_pairs
 
@@ -87,12 +88,10 @@ def merge_folder(ffmpeg, tracks, output, args, config, wav_options, *, sample_ra
                 wav = track / "audio.wav"
                 track_duration = decode_wav(ffmpeg, mp3, source_wav, wav_options)
                 lyrics_path = mp3.with_suffix(".lyrics.json")
-                data = None
-                track_config = config
-                if "merge_track_profiles" in config:
-                    data = read_lyrics_data(lyrics_path)
-                    if data.get("cues") != []:
-                        track_config = language_settings(config, data.get("source_language", config["source_language"]))
+                data = read_lyrics_data(lyrics_path)
+                track_config = track_lyrics_config(config, data)
+                if "merge_track_profiles" in config and data.get("cues") != []:
+                    track_config = language_settings(config, data.get("source_language", config["source_language"]))
                 cues = load_lyrics(lyrics_path, mp3, float(track_duration), args, track_config, data=data)
                 source_font_path = None
                 if cues and "source_font_candidates" in track_config:

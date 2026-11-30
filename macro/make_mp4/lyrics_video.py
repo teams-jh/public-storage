@@ -37,7 +37,7 @@ def save_json(path, data):
     temporary.replace(path)
 
 
-def validate_cues(cues, duration, bilingual=True, source_language="ko"):
+def validate_cues(cues, duration, languages=("ko", "en")):
     if not isinstance(cues, list) or not cues:
         raise ValueError("가사가 비어 있어요. lyrics.json에 가사와 시간을 넣어 주세요.")
     previous_end = 0
@@ -50,7 +50,7 @@ def validate_cues(cues, duration, bilingual=True, source_language="ko"):
                 or not math.isfinite(start) or not math.isfinite(end)
                 or not previous_end <= start < end <= duration):
             raise ValueError(f"{index}번째 시간을 확인해 주세요. 0~{duration:.3f}초 안에서 순서대로 겹치지 않아야 해요.")
-        for language in (("ko", "en") if bilingual else (source_language,)):
+        for language in languages:
             if not isinstance(cue.get(language), str) or not cue[language].strip():
                 raise ValueError(f"{index}번째 가사의 {language} 문장을 채워 주세요.")
         previous_end = end
@@ -139,6 +139,26 @@ def read_lyrics_data(path):
     return data
 
 
+def track_lyrics_config(config, data):
+    if config["source_language"] != "en" or data is None:
+        return config
+    cues = data.get("cues")
+    if not isinstance(cues, list) or not cues:
+        return config
+    source_language = data.get("source_language")
+    display_languages = data.get("display_languages")
+    japanese_display = display_languages in (["ko", "ja"], ["ja", "ko"])
+    japanese_cues = source_language is None and display_languages is None and any(
+        isinstance(cue, dict) and isinstance(cue.get("ja"), str) and cue["ja"].strip()
+        for cue in cues
+    )
+    if not (japanese_display or source_language == "ja" or japanese_cues):
+        return config
+    japanese_config = settings("ja_pop")
+    japanese_config["translation_backend"] = config["translation_backend"]
+    return japanese_config
+
+
 def load_lyrics(path, mp3, duration, args, config, *, data=None):
     source_language, target_language = config["source_language"], config["target_language"]
     with mp3.open("rb") as source:
@@ -155,8 +175,8 @@ def load_lyrics(path, mp3, duration, args, config, *, data=None):
             raise ValueError("연주곡은 cues를 빈 목록으로 저장해 주세요.")
         if data.get("source_language", source_language) != source_language:
             # 원문 언어와 화면에 표시할 언어는 다를 수 있어요.
-            # 완성된 한영 자막만 읽고, 다른 언어를 현재 번역 모델에 넘기지 않아요.
-            cues = validate_cues(data.get("cues"), duration)
+            # 저장된 자막을 표시하고, 다른 언어를 현재 번역 모델에 넘기지 않아요.
+            cues = validate_cues(data.get("cues"), duration, (source_language, target_language))
             print(f"원문 언어는 {data['source_language']}예요. 저장된 {config['source_label']}·"
                   f"{config['target_label']} 가사를 사용해요: {path.resolve()}", flush=True)
             return cues
@@ -172,9 +192,9 @@ def load_lyrics(path, mp3, duration, args, config, *, data=None):
         cues = [cue for cue in cues if cue["start"] < cue["end"] and cue[source_language]]
         data = {"source_sha256": digest, "recognition_model": args.model,
                 "source_language": source_language, "review_required": True, "cues": cues}
-        validate_cues(cues, duration, bilingual=False, source_language=source_language)
+        validate_cues(cues, duration, (source_language,))
         save_json(path, data)
-    cues = validate_cues(data.get("cues"), duration, bilingual=False, source_language=source_language)
+    cues = validate_cues(data.get("cues"), duration, (source_language,))
     missing = [cue for cue in cues if not isinstance(cue.get(target_language), str) or not cue[target_language].strip()]
     if missing and args.offline:
         raise ValueError(f"{config['target_label']} 가사가 비어 있어요. {path.name}의 {target_language} 문장을 채워 주세요.")
@@ -569,16 +589,23 @@ def render_video(ffmpeg, mp3, image_path, output, args, config, rect, font_path)
         wav = work / "audio.wav"
         # PCM 반복으로 MP3 인코더 지연이 반복 경계마다 누적되지 않게 해요.
         duration = decode_wav(ffmpeg, mp3, source_wav)
-        cues = load_lyrics(mp3.with_suffix(".lyrics.json"), mp3, float(duration), args, config)
+        lyrics_path = mp3.with_suffix(".lyrics.json")
+        data = read_lyrics_data(lyrics_path) if lyrics_path.exists() else None
+        config = track_lyrics_config(config, data)
+        cues = load_lyrics(lyrics_path, mp3, float(duration), args, config, data=data)
         print(f"가사 {len(cues)}구간을 준비했어요: {mp3.stem}", flush=True)
         if args.prepare_only:
             return
+        source_font_path = None
+        if cues and "source_font_candidates" in config:
+            source_font_path = find_font(config, args.font, source=True)
         normalize_track(ffmpeg, source_wav, wav,
                         global_number("MAKE_POP_MERGE_TARGET_LOUDNESS_LUFS"),
                         global_number("MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP"))
         with Image.open(image_path) as opened:
             background = ImageOps.exif_transpose(opened).convert("RGB")
-        timeline = render_track_frames(background, cues, duration, config, rect, font_path, work)
+        timeline = render_track_frames(background, cues, duration, config, rect, font_path, work,
+                                       source_font_path=source_font_path)
         temporary = output.with_suffix(".partial.mp4")
         print(f"MP4를 만들어요: {mp3.stem} / 약 {duration / 60:.1f}분", flush=True)
         try:
@@ -690,8 +717,8 @@ def main(profile="k_pop"):
     length.add_argument("--single-pass", action="store_const", const="1", dest="named_option", help="옵션 1과 같아요")
     length.add_argument("--repeat-hour", action="store_const", const="2", dest="named_option", help="옵션 2와 같아요")
     parser.add_argument("--force", action="store_true", help="기존 MP4를 새로 만들어요. 가사 JSON은 재사용해요")
-    parser.add_argument("--offline", action="store_true", help="기존 한영 가사 JSON만 사용해요")
-    parser.add_argument("--font", type=Path, help="한글 TTF/OTF 폰트 경로")
+    parser.add_argument("--offline", action="store_true", help="기존 가사 JSON만 사용해요")
+    parser.add_argument("--font", type=Path, help="가사에 사용할 폰트 파일 경로예요")
     parser.add_argument("--rect", type=parse_rect, default=tuple(config["rect"]), help="가사 영역 x,y,너비,높이 비율")
     parser.add_argument("--model", default=config["model"], help="Whisper 모델 이름 또는 로컬 모델 폴더")
     parser.add_argument("--device", default=config["device"], choices=("cpu", "cuda", "auto"))
