@@ -259,7 +259,7 @@ class LyricsTests(unittest.TestCase):
             with patch.object(video, "find_ffmpeg") as ffmpeg, \
                     patch.object(video, "load_lyrics") as lyrics, \
                     patch.object(video, "render_video") as render:
-                video.create_outputs(None, mp3, None, Path(directory) / "result", args, video.settings(), None)
+                video.create_outputs(None, mp3, None, Path(directory) / "result", args, video.settings())
             ffmpeg.assert_not_called()
             lyrics.assert_not_called()
             render.assert_not_called()
@@ -603,16 +603,22 @@ class LyricsTests(unittest.TestCase):
                          [{"local_files_only": True}, {"local_files_only": False}])
 
     def test_output_modes_and_existing_single_reuse(self):
-        for mode, existing_single, expected in [(None, False, {"song.mp4", "song_1hour.mp4"}),
-                                                 ("1", False, {"song.mp4"}),
-                                                 ("2", False, {"song_1hour.mp4"}),
-                                                 (None, True, {"song.mp4", "song_1hour.mp4"})]:
-            with self.subTest(mode=mode, existing_single=existing_single), tempfile.TemporaryDirectory() as directory:
+        for mode, existing_single, has_json, expected in [
+            (None, False, False, {"song.mp4", "song_1hour.mp4"}),
+            ("1", False, False, {"song.mp4"}),
+            ("2", False, False, {"song_1hour.mp4"}),
+            (None, True, True, {"song.mp4", "song_1hour.mp4"}),
+            ("2", True, False, {"song.mp4", "song_1hour.mp4"}),
+        ]:
+            with self.subTest(mode=mode, existing_single=existing_single, has_json=has_json), \
+                    tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 result = root / "result"
                 result.mkdir()
                 if existing_single:
                     (result / "song.mp4").write_bytes(b"existing")
+                if has_json:
+                    video.save_json(root / "song.lyrics.json", {"cues": []})
                 args = argparse.Namespace(output_option=mode, force=False, prepare_only=False, dry_run=False, rect=())
 
                 def render(ffmpeg, mp3, image, output, *positional, **kwargs):
@@ -625,9 +631,11 @@ class LyricsTests(unittest.TestCase):
                 with patch.object(video, "render_video", side_effect=render) as renderer, \
                         patch.object(video, "repeat_video", side_effect=repeat) as repeater:
                     video.create_outputs("ffmpeg", root / "song.mp3", root / "song.png", result,
-                                         args, video.settings(), "font")
+                                         args, video.settings())
                 self.assertEqual({p.name for p in result.glob("*.mp4")}, expected)
-                self.assertEqual(renderer.call_count, 0 if existing_single else 1)
+                self.assertEqual(renderer.call_count, 0 if existing_single and has_json else 1)
+                if existing_single:
+                    self.assertEqual((result / "song.mp4").read_bytes(), b"existing")
                 self.assertEqual(repeater.call_count, 0 if mode == "1" else 1)
 
     def test_google_failure_reports_rate_limit_and_actual_error(self):

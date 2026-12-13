@@ -23,17 +23,7 @@ from lyrics_video import (
     settings,
     track_lyrics_config,
 )
-from make_mp4 import find_ffmpeg, global_number, global_string, matching_pairs
-
-
-def positive_count(value):
-    try:
-        count = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("반복 횟수를 1 이상의 정수로 넣어 주세요.") from exc
-    if count < 1:
-        raise argparse.ArgumentTypeError("반복 횟수를 1 이상의 정수로 넣어 주세요.")
-    return count
+from make_mp4 import find_ffmpeg, global_number, global_string, matching_pairs, positive_count
 
 
 def automatic_repeat_count(duration, sample_rate):

@@ -1,4 +1,4 @@
-"""같은 이름의 MP3와 이미지를 한 시간 초과 길이의 MP4로 변환해요."""
+"""같은 이름의 MP3와 이미지로 MP4를 만들어요."""
 
 import argparse
 from decimal import Decimal
@@ -76,6 +76,16 @@ def repeat_count(duration: Decimal, minimum: Decimal, rounding: Decimal) -> int:
     return int(minimum // shortest_possible) + 1
 
 
+def positive_count(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("재생 횟수를 1 이상의 정수로 넣어 주세요.") from exc
+    if count < 1:
+        raise argparse.ArgumentTypeError("재생 횟수를 1 이상의 정수로 넣어 주세요.")
+    return count
+
+
 def matching_pairs(folder: Path):
     """같은 파일명을 가진 MP3와 PNG/JPG 쌍을 찾아요. 둘 다 있으면 PNG를 써요."""
     files = sorted(folder.iterdir(), key=lambda path: path.name.casefold())
@@ -115,7 +125,11 @@ def create_mp4(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dry-run", action="store_true", help="반복 횟수만 확인하고 MP4를 만들지 않아요")
+    parser.add_argument(
+        "--option", dest="play_count", type=positive_count, metavar="횟수",
+        help="MP3 전체를 지정한 횟수만큼 재생해요. 생략하면 1시간을 넘도록 재생해요.",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="MP4를 만들기 전에 재생 횟수를 확인해요.")
     args = parser.parse_args()
 
     folder = Path(__file__).resolve().parent
@@ -154,8 +168,8 @@ def main() -> int:
 
         try:
             duration = audio_duration_seconds(ffmpeg, mp3)
-            loops = repeat_count(duration, minimum, rounding)
-            print(f"{output.name}: {image.name} / MP3 {loops}회 반복 (약 {duration * loops / 60:.1f}분)", flush=True)
+            loops = args.play_count if args.play_count is not None else repeat_count(duration, minimum, rounding)
+            print(f"{output.name}: {image.name} / MP3 {loops}회 재생 (약 {duration * loops / 60:.1f}분)", flush=True)
             if not args.dry_run:
                 create_mp4(ffmpeg, mp3, image, output, loops, fps, bitrate)
                 print(f"만들었어요: {output.name}")

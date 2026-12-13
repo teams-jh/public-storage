@@ -581,8 +581,7 @@ def encode_timeline(ffmpeg, timeline, audio_input, duration, config, work, outpu
     ], cwd=work, check=True)
 
 
-def render_video(ffmpeg, mp3, image_path, output, args, config, rect, font_path):
-    from PIL import Image, ImageOps
+def render_video(ffmpeg, mp3, image_path, output, args, config, rect, font_path=None):
     with tempfile.TemporaryDirectory(prefix="make_mp4_") as directory:
         work = Path(directory)
         source_wav = work / "source.wav"
@@ -590,15 +589,26 @@ def render_video(ffmpeg, mp3, image_path, output, args, config, rect, font_path)
         # PCM 반복으로 MP3 인코더 지연이 반복 경계마다 누적되지 않게 해요.
         duration = decode_wav(ffmpeg, mp3, source_wav)
         lyrics_path = mp3.with_suffix(".lyrics.json")
-        data = read_lyrics_data(lyrics_path) if lyrics_path.exists() else None
-        config = track_lyrics_config(config, data)
-        cues = load_lyrics(lyrics_path, mp3, float(duration), args, config, data=data)
-        print(f"가사 {len(cues)}구간을 준비했어요: {mp3.stem}", flush=True)
+        try:
+            data = read_lyrics_data(lyrics_path)
+        except FileNotFoundError:
+            data = None
+        if data is not None or args.prepare_only:
+            config = track_lyrics_config(config, data)
+            cues = load_lyrics(lyrics_path, mp3, float(duration), args, config, data=data)
+            print(f"가사 {len(cues)}구간을 준비했어요: {mp3.stem}", flush=True)
+        else:
+            cues = []
+            print(f"가사 JSON이 없어 이미지와 음원으로 영상을 만들어요 ({mp3.stem})", flush=True)
         if args.prepare_only:
             return
+        from PIL import Image, ImageOps
+
         source_font_path = None
-        if cues and "source_font_candidates" in config:
-            source_font_path = find_font(config, args.font, source=True)
+        if cues:
+            font_path = font_path or find_font(config, args.font)
+            if "source_font_candidates" in config:
+                source_font_path = find_font(config, args.font, source=True)
         normalize_track(ffmpeg, source_wav, wav,
                         global_number("MAKE_POP_MERGE_TARGET_LOUDNESS_LUFS"),
                         global_number("MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP"))
@@ -658,7 +668,7 @@ def repeat_video(ffmpeg, source, output, duration, config=None):
         temporary.unlink(missing_ok=True)
 
 
-def create_outputs(ffmpeg, mp3, image, result, args, config, font_path):
+def create_outputs(ffmpeg, mp3, image, result, args, config):
     if args.output_option == "3":
         create_json_only(ffmpeg, mp3, args, config)
         return
@@ -671,7 +681,7 @@ def create_outputs(ffmpeg, mp3, image, result, args, config, font_path):
             print(f"이미 만든 영상은 건너뛰어요: {path.name} (다시 만들려면 --force)")
     if args.prepare_only:
         if not args.dry_run:
-            render_video(ffmpeg, mp3, image, single, args, config, args.rect, font_path)
+            render_video(ffmpeg, mp3, image, single, args, config, args.rect)
         return
     if args.dry_run:
         for path in pending:
@@ -683,11 +693,11 @@ def create_outputs(ffmpeg, mp3, image, result, args, config, font_path):
     with tempfile.TemporaryDirectory(prefix="k_pop_source_") as directory:
         source = single
         if single in pending:
-            render_video(ffmpeg, mp3, image, single, args, config, args.rect, font_path)
-        elif hour in pending and (args.force or not single.exists()):
-            # 옵션 2는 원본 가사 영상을 임시 폴더에서 만들고 반복 영상만 남겨요.
+            render_video(ffmpeg, mp3, image, single, args, config, args.rect)
+        elif hour in pending and (args.force or not single.exists() or not mp3.with_suffix(".lyrics.json").exists()):
+            # JSON이 없으면 기존 한 곡 영상에 가사가 들어 있을 수 있어요.
             source = Path(directory) / "source.mp4"
-            render_video(ffmpeg, mp3, image, source, args, config, args.rect, font_path)
+            render_video(ffmpeg, mp3, image, source, args, config, args.rect)
         if hour in pending:
             repeat_video(ffmpeg, source, hour, config["repeat_duration_seconds"], config=config)
 
@@ -717,7 +727,7 @@ def main(profile="k_pop"):
     length.add_argument("--single-pass", action="store_const", const="1", dest="named_option", help="옵션 1과 같아요")
     length.add_argument("--repeat-hour", action="store_const", const="2", dest="named_option", help="옵션 2와 같아요")
     parser.add_argument("--force", action="store_true", help="기존 MP4를 새로 만들어요. 가사 JSON은 재사용해요")
-    parser.add_argument("--offline", action="store_true", help="기존 가사 JSON만 사용해요")
+    parser.add_argument("--offline", action="store_true", help="가사 인식과 자동 번역 없이 실행해요")
     parser.add_argument("--font", type=Path, help="가사에 사용할 폰트 파일 경로예요")
     parser.add_argument("--rect", type=parse_rect, default=tuple(config["rect"]), help="가사 영역 x,y,너비,높이 비율")
     parser.add_argument("--model", default=config["model"], help="Whisper 모델 이름 또는 로컬 모델 폴더")
@@ -734,7 +744,7 @@ def main(profile="k_pop"):
     elif args.prepare_only:
         print("[시작] 가사 JSON만 준비해요. 기존 JSON의 빈 번역은 이어서 채워요.", flush=True)
     elif args.output_option == "1":
-        print("[시작] 옵션 1: 가사와 번역이 나오는 한 곡 MP4만 만들어요.", flush=True)
+        print("[시작] 옵션 1. 한 곡 MP4만 만들어요.", flush=True)
     else:
         minutes = config["repeat_duration_seconds"] / 60
         gap = config["repeat_gap_seconds"]
@@ -754,13 +764,12 @@ def main(profile="k_pop"):
         return 0
     ffmpeg = None if json_only else find_ffmpeg()
     result = root / config["output_folder"]
-    font_path = None if args.dry_run or json_only else find_font(config, args.font)
     if not args.dry_run and not json_only:
         result.mkdir(parents=True, exist_ok=True)
     failed = False
     for mp3, image in pairs:
         try:
-            create_outputs(ffmpeg, mp3, image, result, args, config, font_path)
+            create_outputs(ffmpeg, mp3, image, result, args, config)
         except Exception as exc:
             failed = True
             print(f"만들지 못했어요: {mp3.name}\n{exc}", file=sys.stderr)
