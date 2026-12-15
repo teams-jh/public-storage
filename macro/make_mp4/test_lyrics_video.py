@@ -171,25 +171,23 @@ class LyricsTests(unittest.TestCase):
 
         def track(drawer, position, text, **options):
             calls.append((text, options["font"].size,
-                          drawer.textbbox(position, text, font=options["font"],
-                                          anchor=options["anchor"], stroke_width=options["stroke_width"])))
+                          drawer.textbbox(position, text, font=options["font"], anchor=options["anchor"])))
             return original(drawer, position, text, **options)
 
         with patch.object(ImageDraw.ImageDraw, "text", new=track):
             video.lyric_frame(background, cues, 1, config, font, config["rect"])
-        rendered = calls[::2]  # 외곽선과 본문 중 한 번만 검사해요.
-        english = [(text, size) for text, size, _ in rendered
+        english = [(text, size) for text, size, _ in calls
                    if text not in {cue["ko"] for cue in cues}
                    and text not in {"Previous line", "Following line"}]
         self.assertGreater(len(english), 1)
         self.assertEqual(" ".join(text for text, _ in english), cue["en"])
         self.assertTrue(all(size == round(background.height * config["font_ratio"])
                             for _, size in english))
-        self.assertIn("Previous line", [text for text, _, _ in rendered])
-        self.assertIn("Following line", [text for text, _, _ in rendered])
+        self.assertIn("Previous line", [text for text, _, _ in calls])
+        self.assertIn("Following line", [text for text, _, _ in calls])
         x, y, width, height = [value * dimension for value, dimension in
                               zip(config["rect"], (*background.size, *background.size))]
-        for _, _, (left, top, right, bottom) in rendered:
+        for _, _, (left, top, right, bottom) in calls:
             self.assertGreaterEqual(left, x)
             self.assertLessEqual(right, x + width)
             self.assertGreaterEqual(top, y)
@@ -214,7 +212,7 @@ class LyricsTests(unittest.TestCase):
 
         with patch.object(ImageDraw.ImageDraw, "text", new=track):
             video.lyric_frame(background, cues, 1, config, font, config["rect"])
-        english = [(text, size) for text, size in calls[::2]
+        english = [(text, size) for text, size in calls
                    if text.startswith(("A", "very", "long", "lyric"))]
         self.assertEqual(" ".join(text for text, _ in english), " ".join(cue["en"].split()))
         floor = round(round(background.height * config["font_ratio"]) * config["auto_wrap_min_font_scale"])
@@ -389,9 +387,10 @@ class LyricsTests(unittest.TestCase):
         with patch.object(ImageDraw.ImageDraw, "text", new=track):
             video.lyric_frame(background, [dict(en="Hello world", ko="안녕하세요")], 0,
                               config, font, config["rect"])
-        self.assertEqual([text for _, text, _ in calls], ["Hello world", "Hello world", "안녕하세요", "안녕하세요"])
-        self.assertGreater(calls[0][2], calls[2][2])
-        self.assertLess(calls[0][0][1], calls[2][0][1])
+        source, translation = calls
+        self.assertEqual([source[1], translation[1]], ["Hello world", "안녕하세요"])
+        self.assertGreater(source[2], translation[2])
+        self.assertLess(source[0][1], translation[0][1])
         self.assertEqual(config["input_folder"], "eng_pop")
         self.assertEqual(config["output_folder"], "result/eng_pop")
 
@@ -433,9 +432,9 @@ class LyricsTests(unittest.TestCase):
             self.assertTrue(merged.is_file())
             self.assertEqual(path.read_bytes(), original)
             expected = [(cue["ja"], japanese_font), (cue["ko"], font)]
-            self.assertEqual([(text, face) for _, text, face in calls[::2]], expected * 2)
-            self.assertLess(calls[0][0], calls[2][0])
-            self.assertLess(calls[4][0], calls[6][0])
+            self.assertEqual([(text, face) for _, text, face in calls], expected * 2)
+            self.assertLess(calls[0][0], calls[1][0])
+            self.assertLess(calls[2][0], calls[3][0])
 
     def test_eng_pop_mp4_sync_and_silent_repeat(self):
         config = video.settings("eng_pop")
@@ -460,12 +459,11 @@ class LyricsTests(unittest.TestCase):
         with patch.object(ImageDraw.ImageDraw, "text", new=track):
             video.lyric_frame(background, [cue] * 3, 1, config, font, config["rect"])
         expected = {" ".join(cue[key].split()) for key in ("ko", "en")}
-        self.assertEqual(len(calls), 12)  # 3묶음 × 2언어 × 테두리/본문
+        self.assertEqual(len(calls), 6)  # 3묶음 × 2언어
         self.assertEqual({text for text, _ in calls}, expected)
         for text, options in calls:
             self.assertNotIn("\n", text)
-            self.assertLessEqual(options["font"].getlength(text) + options["stroke_width"] * 2,
-                                 background.width * config["rect"][2])
+            self.assertLessEqual(options["font"].getlength(text), background.width * config["rect"][2])
             self.assertLess(options["font"].size, round(background.height * config["font_ratio"]))
 
     def test_one_wrapped_language_uses_spare_space_without_shrinking_fonts(self):
@@ -484,7 +482,7 @@ class LyricsTests(unittest.TestCase):
                     def track(drawer, position, text, **options):
                         sizes[text] = options["font"].size
                         boxes.append(drawer.textbbox(position, text, font=options["font"],
-                                                     anchor=options["anchor"], stroke_width=options["stroke_width"]))
+                                                     anchor=options["anchor"]))
                         return original(drawer, position, text, **options)
                     with patch.object(ImageDraw.ImageDraw, "text", new=track):
                         video.lyric_frame(background, rows, 1, config, font, config["rect"])
@@ -505,9 +503,8 @@ class LyricsTests(unittest.TestCase):
                         self.assertLessEqual(right, x + width)
                         self.assertGreaterEqual(top, y)
                         self.assertLessEqual(bottom, y + height)
-                    # Four draw calls per one-line cue; the middle cue has six.
-                    self.assertLessEqual(max(box[3] for box in boxes[:4]), min(box[1] for box in boxes[4:10]))
-                    self.assertLessEqual(max(box[3] for box in boxes[4:10]), min(box[1] for box in boxes[10:]))
+                    self.assertLessEqual(max(box[3] for box in boxes[:2]), min(box[1] for box in boxes[2:5]))
+                    self.assertLessEqual(max(box[3] for box in boxes[2:5]), min(box[1] for box in boxes[5:]))
 
     def test_explicit_line_breaks_preserve_both_languages_and_fit_each_slot(self):
         from PIL import ImageDraw
@@ -524,15 +521,14 @@ class LyricsTests(unittest.TestCase):
 
                 def track(drawer, position, text, **options):
                     bounds = drawer.textbbox(position, text, font=options["font"],
-                                             anchor=options["anchor"], stroke_width=options["stroke_width"])
+                                             anchor=options["anchor"])
                     calls.append((text, bounds))
                     return original(drawer, position, text, **options)
 
                 with patch.object(ImageDraw.ImageDraw, "text", new=track):
                     video.lyric_frame(background, [cue] * 3, 1, config, font, config["rect"])
                 languages = (config["source_language"], config["target_language"])
-                expected = [line for language in languages for line in cue[language].splitlines()
-                            for _ in range(2)]
+                expected = [line for language in languages for line in cue[language].splitlines()]
                 self.assertEqual([text for text, _ in calls], expected * 3)
                 x, y, width, height = [value * dimension for value, dimension in
                                       zip(config["rect"], (1200, 600, 1200, 600))]
@@ -551,7 +547,7 @@ class LyricsTests(unittest.TestCase):
         self.assertEqual([cue["ko"] for _, cue in video.lyric_window(cues, 2, 1)], ["1", "2", "3"])
         self.assertEqual([cue["ko"] for _, cue in video.lyric_window(cues, 3, 1)], ["2", "3"])
 
-    def test_lyric_colors_follow_the_background_under_each_line(self):
+    def test_lyric_text_is_white_without_an_outline_on_light_and_dark_backgrounds(self):
         from PIL import ImageDraw
 
         background = Image.new("RGB", (1200, 600), "white")
@@ -565,16 +561,56 @@ class LyricsTests(unittest.TestCase):
                 original = ImageDraw.ImageDraw.text
                 with patch.object(ImageDraw.ImageDraw, "text", autospec=True, side_effect=original) as text:
                     video.lyric_frame(background, [cue], 0, config, font, config["rect"])
-                source, translation = (call.kwargs for call in text.call_args_list[::2])
-                self.assertEqual(source["fill"], (0, 0, 0, 255))
-                self.assertEqual(source["stroke_fill"], (255, 255, 255, 255))
-                self.assertEqual(translation["fill"], (255, 255, 255, 255))
-                self.assertEqual(translation["stroke_fill"], (0, 0, 0, 255))
+                self.assertEqual(text.call_count, 2)
+                for call in text.call_args_list:
+                    self.assertEqual(call.kwargs["fill"], (255, 255, 255, 255))
+                    self.assertEqual(call.kwargs.get("stroke_width", 0), 0)
 
-    def test_context_opacity_and_empty_first_slot(self):
+    def test_lyric_panel_and_current_highlight_follow_the_photo(self):
+        from PIL import ImageDraw
+
         config = video.settings()
         font = video.find_font(config, None)
-        background = Image.new("RGB", (1200, 600), "#facddd")
+        cues = [dict(ko="가사", en="Lyrics") for _ in range(3)]
+        rect = config["rect"]
+        x, y, width, height = [round(value * dimension) for value, dimension in zip(rect, (1200, 600, 1200, 600))]
+        padding = round(600 * config["panel_padding_ratio"])
+        panel_left, panel_right = x - padding, x + width + padding
+        previous = (x + 4, y + height // 6)
+        current = (x + 4, y + height // 2)
+        following = (x + width - 1, y + height * 5 // 6)
+        for accent, channel in (("#65a834", 1), ("#ce6740", 0)):
+            with self.subTest(accent=accent):
+                background = Image.new("RGB", (1200, 600), "#dddddd")
+                ImageDraw.Draw(background).rectangle((x + width // 4, y, x + width // 2, y + height), fill=accent)
+                frame = video.lyric_frame(background, cues, 1, config, font, rect)
+                waiting = video.lyric_frame(background, cues, 1, config, font, rect, waiting=True)
+                no_panel = video.lyric_frame(background, cues, 1, dict(config, panel_opacity=0), font, rect)
+                panel_pixel = frame.getpixel(previous)
+                self.assertEqual(ImageChops.difference(background, waiting).getbbox(),
+                                 (panel_left, y - padding, panel_right, y + height + padding))
+                for outside in ((panel_left - 1, current[1]), (panel_right, current[1])):
+                    self.assertEqual(frame.getpixel(outside), background.getpixel(outside))
+                self.assertGreater(panel_pixel[0], 0)
+                self.assertLess(panel_pixel[0], background.getpixel(previous)[0])
+                self.assertEqual(frame.getpixel(following), panel_pixel)
+                self.assertEqual(waiting.getpixel(current), panel_pixel)
+                band_pixel = frame.getpixel(current)
+                self.assertEqual(band_pixel, no_panel.getpixel(current))
+                self.assertGreater(band_pixel[channel], panel_pixel[channel])
+                self.assertGreater(band_pixel[channel], min(band_pixel))
+                self.assertEqual(band_pixel[channel], max(band_pixel))
+                self.assertEqual(frame.getpixel((panel_left, current[1])), band_pixel)
+                self.assertEqual(frame.getpixel((panel_right - 1, current[1])), band_pixel)
+
+        edge_rect = (0, 0, rect[2], 1)
+        edge_frame = video.lyric_frame(background, cues, 1, config, font, edge_rect, waiting=True)
+        self.assertEqual(ImageChops.difference(background, edge_frame).getbbox(), (0, 0, width + padding, 600))
+
+    def test_context_opacity_and_empty_first_slot(self):
+        config = dict(video.settings(), highlight_opacity=0)
+        font = video.find_font(config, None)
+        background = Image.new("RGB", (1200, 600), "black")
         cues = [dict(ko="가나다", en="ABC") for _ in range(3)]
         frame = video.lyric_frame(background, cues, 1, config, font, config["rect"])
         diff = ImageChops.difference(background, frame)

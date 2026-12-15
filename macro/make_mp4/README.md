@@ -79,7 +79,7 @@ python .\make_eng_pop.py 2    # 반복 영상만
 python .\make_eng_pop.py 3    # 없는 가사 JSON만
 ```
 
-영어 음성을 인식하고 한글로 번역해요. 영어를 위에, 한글을 영어 크기의 85%로 아래에 표시해요. 이전·현재·다음 최대 3개 가사, 주변 가사 불투명도 0.25, 줄바꿈 없이 글자 축소, 다음 발화 시작 시 전환, 곡 사이 3초 무음, 기본 글꼴과 테두리는 한국어 음악과 같아요. 미리보기 PNG는 만들지 않아요.
+영어 음성을 인식하고 한글로 번역해요. 영어를 위에, 한글을 영어 크기의 85%로 아래에 표시해요. 이전·현재·다음 최대 3개 가사, 주변 가사 불투명도 0.25, 줄바꿈 없이 글자 축소, 다음 발화 시작 시 전환, 곡 사이 3초 무음, 기본 글꼴은 한국어 음악과 같아요. 미리보기 PNG는 만들지 않아요.
 
 기본 실행은 `result/eng_pop/곡이름.mp4`와 `result/eng_pop/곡이름_1hour.mp4`를 만들어요. 가사 JSON은 음원 옆의 `eng_pop/곡이름.lyrics.json`에 `en`(원문), `ko`(번역), `start`, `end`로 저장해요. `--offline`, `--force`, `--prepare-only`, `--dry-run`, `--folder`, `--font`, `--rect`, `--translation-backend` 등 나머지 옵션도 같아요.
 
@@ -181,11 +181,13 @@ python macro/make_mp4/make_k_pop.py --single-pass --offline --force
 
 한글·영어 가사는 기본으로 Noto Sans KR Bold(700)를 써요. 카페24 동동체로 바꾸려면 [global_constants.ts](../../src/constants/global_constants.ts)의 `MAKE_MP4_LYRICS_FONT` 값을 `"cafe24_dongdong"`으로 바꿔 주세요. Noto Sans KR Bold로 돌아가려면 `"noto_sans_kr_bold"`를 넣어 주세요. [Noto Sans KR 원본](https://github.com/notofonts/noto-cjk/blob/main/Sans/SubsetOTF/KR/NotoSansKR-Bold.otf) · [글꼴 라이선스](NotoSansKR-OFL.txt)
 
+현재 가사의 강조 띠는 원본 사진 위에 사진에서 뽑은 색을 입혀요. 가사 영역의 나머지 부분에는 반투명 검은 배경이 깔리고, 가사는 테두리 없는 흰색 글자로 표시해요. 검은 배경과 강조 띠의 불투명도는 `MAKE_K_POP_LYRICS_CONFIG`의 `panel_opacity`와 `highlight_opacity`에서 조절해요.
+
 긴 문장의 글자 크기는 가사와 언어별로 따로 줄여요. A·B·C 중 B만 길다면 B의 긴 줄만 작아지고 A·C와 B의 다른 언어는 원래 크기를 유지해요. 원문과 번역의 기본 크기 비율은 유지하되, 너비를 넘는 줄에만 축소를 적용해요.
 
 현재 가사는 가운데에 선명하게 표시하고, 위에는 이전 가사, 아래에는 다음 가사를 함께 보여요. 한글·영어 한 쌍을 한 가사로 봤을 때 최대 3개이며 이전·다음 가사의 불투명도는 0.25로 흐리게 표시해요. 첫 가사에서는 현재·다음, 마지막에서는 이전·현재만 보여요. 영어 크기는 한글의 85%로 줄였어요. 긴 문장이 있으면 세 묶음이 영역 안에 들어가도록 글자 크기를 줄여 한글·영어 각각 한 줄로 표시해요. 다음 발화가 시작되면 표시하는 가사 묶음도 한 칸씩 바뀌어요.
 
-`--rect`는 이미지 전체를 0~1로 봤을 때 `왼쪽,위쪽,너비,높이`예요. 기본값은 이 폴더 이미지의 오른쪽 빈 공간에 맞췄어요. 빈 공간을 자동 감지하지는 않아요.
+`--rect`는 가사 영역의 `왼쪽,위쪽,너비,높이`를 이미지 전체에 대한 0~1 비율로 지정해요. 기본값은 이 폴더 이미지의 오른쪽 빈 공간에 맞췄어요. 패널은 가사 영역의 상하좌우로 이미지 높이의 1.8%만큼 넓어져요. 여백은 `panel_padding_ratio`에서 조절해요.
 
 ```powershell
 python macro/make_mp4/make_k_pop.py --single-pass --rect 0.54,0.16,0.42,0.68 --font C:/Windows/Fonts/malgun.ttf

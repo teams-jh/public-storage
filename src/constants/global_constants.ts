@@ -262,14 +262,14 @@ export const MAKE_CUTTER_CONFIG = {
   "encoder_preset": "veryfast",
   "audio_bitrate_kbps": 192,
   "number_width": 4,
-  "subtitle_order": {"ko": ["ko", "en"], "en": ["en", "ko"], "ja": ["ko", "ja"]},
-  "audio_language_tags": {"kor": "ko", "eng": "en", "jpn": "ja"},
+  "subtitle_order": { "ko": ["ko", "en"], "en": ["en", "ko"], "ja": ["ko", "ja"] },
+  "audio_language_tags": { "kor": "ko", "eng": "en", "jpn": "ja" },
   "language_sample_seconds": 30,
   "whisper_model": "small",
   "whisper_device": "cpu",
   "whisper_compute_type": "int8",
   "translation_model": "facebook/nllb-200-distilled-600M",
-  "translation_tags": {"ko": "kor_Hang", "en": "eng_Latn", "ja": "jpn_Jpan"},
+  "translation_tags": { "ko": "kor_Hang", "en": "eng_Latn", "ja": "jpn_Jpan" },
   "translation_batch_size": 8,
   "translation_max_new_tokens": 192
 } as const;
@@ -346,7 +346,6 @@ export const MAKE_MP4_LYRICS_FONT = "noto_sans_kr_bold";
  * repeat_gap_seconds: 반복되는 곡 사이의 무음 길이(초). 늘리면 곡 사이의 대기 시간이 길어져요. 첫 곡 앞과 마지막 곡 뒤에는 붙이지 않아요.
  * rect: 이미지 기준 x/y/너비/높이 비율(0~1). 바꾸면 한영 가사 영역이 이동해요.
  * font_presets: 글꼴 이름별 파일 경로와 렌더링 설정이에요. file은 make_mp4 기준 상대 경로예요.
- * font_presets의 bold_ratio는 글자 크기 대비 같은 색으로 추가할 획의 비율(0 이상)이에요. 0이면 Noto Sans KR Bold의 700 굵기를 그대로 써요. 생략하면 공통 bold_ratio를 써요.
  * font_presets의 line_height_ratio는 글자 크기 대비 줄 높이의 최소 비율(0 초과)이에요. 1.0이면 글자 크기만큼 높이를 잡고, 실제 글자가 더 높으면 그만큼 늘려요. 값을 높이면 줄 사이 여백이 넓어져요. 생략하면 글꼴의 기본 높이를 써요.
  * font_candidates: 선택한 글꼴 파일이 없을 때 쓸 한영 글꼴 경로 목록이에요. 앞에서부터 처음 있는 파일을 사용해요.
  * font_ratio/min_font_ratio: 이미지 높이 대비 기본/최소 글자 크기 비율. 한글·영어 각각 명시한 줄바꿈을 유지하며 줄별 너비와 묶음 높이에 맞춰 줄여요. 최소값을 낮추면 더 긴 문장이 들어가요.
@@ -356,12 +355,14 @@ export const MAKE_MP4_LYRICS_FONT = "noto_sans_kr_bold";
  * context_opacity: 이전·다음 가사와 발화 전 대기 가사의 불투명도(0~1). 낮추면 흐려지고 노래 중인 현재 가사는 불투명하게 표시해요.
  * context_slot_gap_ratio: 각 가사 영역 높이 대비 비워 둘 간격 비율(0~1). 늘리면 가사 묶음 사이 간격이 넓어져요.
  * line_gap_ratio/language_gap_ratio: 글자 크기 대비 줄/언어 사이 간격 비율. 늘리면 더 넓게 배치해요.
- * ko_color/en_color/stroke_color: RGB 색상 문자열 또는 "auto". 가사는 줄 뒤 배경에 맞춰 색을 고르고, 외곽선은 글자와 반대 밝기로 표시해요. RGB 값을 넣으면 색을 고정해요.
- * contrast_dark_color/contrast_light_color: 자동 모드에 쓰는 어두운/밝은 RGB 색상 문자열. 두 색의 밝기 차이가 크면 배경과 글자를 구분하기 쉬워요.
- * contrast_threshold: 자동 색상을 가르는 평균 회색조 밝기(0~255). 값을 높이면 밝은 글자를 더 자주 써요.
- * stroke_ratio: 글자 크기 대비 외곽선 두께 비율. 늘리면 배경과 더 뚜렷하게 구분돼요.
- * stroke_multiplier: 픽셀 단위로 계산한 외곽선 두께의 배수(양의 정수). 2이면 기본 두께의 2배로 표시해요.
- * bold_ratio: 글자 크기 대비 같은 색으로 확장할 획 두께 비율(0 이상). 늘리면 Regular 폰트도 더 굵어지고 0이면 원래 굵기로 표시해요.
+ * text_color/panel_color: 가사 글자와 가사 영역 배경의 RGB 색상 문자열이에요. 바꾸면 모든 언어에 적용돼요.
+ * panel_opacity/highlight_opacity: 검은 패널과 현재 가사 띠의 불투명도(0~1)예요. 현재 가사 띠는 사진 위에 바로 합성해요. 각 값을 낮추면 해당 영역에 사진이 더 비쳐요.
+ * panel_padding_ratio: 이미지 높이 대비 가사 패널 여백 비율(0~1)이에요. 높이면 가사 위치는 그대로 두고 패널을 상하좌우로 넓혀요. 이미지 가장자리까지만 넓어져요.
+ * highlight_sample_size: 색을 뽑을 사진 영역을 줄일 때 쓰는 최대 변 길이(픽셀)예요. 늘리면 작은 색 영역을 더 잘 살리지만 색 계산이 느려져요.
+ * highlight_palette_size: 사진 영역에서 비교할 대표 색 개수(1~256개)예요. 늘리면 여러 색을 더 세분해 비교해요.
+ * highlight_saturation_scale: 선택한 색의 채도를 유지하는 비율(0~1)이에요. 높이면 강조 띠의 색이 선명해져요.
+ * highlight_value_range: 사진에서 뽑은 강조색의 HSV 명도를 제한하는 [최소, 최대] 비율(0~1)이에요. 최소값을 높이면 어두운 색이 더 밝아지고, 최대값을 낮추면 밝은 색이 더 어두워져요.
+ * text_padding_ratio/min_text_padding_px: 가사 줄 주변 여백을 계산할 글자 크기 대비 비율(0 이상)과 최소 여백(픽셀)이에요. 높이면 긴 줄이 더 일찍 줄바꿈되거나 작아져요.
  * model/device/compute_type: 로컬 음성 인식 모델·장치·연산 형식. 큰 모델은 메모리와 시간이 더 필요해요.
  * beam_size: 음성 인식 탐색 후보 수(개). 늘리면 탐색 시간이 늘어나요.
  * max_chars/max_cue_seconds: 자동 가사 한 구간의 글자 수/길이(초) 상한. 줄이면 더 자주 바뀌어요.
@@ -385,7 +386,7 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
   "repeat_gap_seconds": 3,
   "rect": [0.54, 0.16, 0.42, 0.68],
   "font_presets": {
-    "noto_sans_kr_bold": { "file": "NotoSansKR-Bold.otf", "bold_ratio": 0, "line_height_ratio": 1.0 },
+    "noto_sans_kr_bold": { "file": "NotoSansKR-Bold.otf", "line_height_ratio": 1.0 },
     "cafe24_dongdong": { "file": "Cafe24DongdongRegular.ttf" }
   },
   "font_candidates": ["C:/Windows/Fonts/malgun.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "/System/Library/Fonts/AppleSDGothicNeo.ttc"],
@@ -397,15 +398,17 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
   "context_slot_gap_ratio": 0.1,
   "line_gap_ratio": 0.3,
   "language_gap_ratio": 0.8,
-  "ko_color": "auto",
-  "en_color": "auto",
-  "stroke_color": "auto",
-  "contrast_dark_color": "#000000",
-  "contrast_light_color": "#ffffff",
-  "contrast_threshold": 128,
-  "stroke_ratio": 0.02,
-  "stroke_multiplier": 2,
-  "bold_ratio": 0.04,
+  "text_color": "#ffffff",
+  "panel_color": "#000000",
+  "panel_opacity": 0.5,
+  "panel_padding_ratio": 0.038,
+  "highlight_opacity": 0.78,
+  "highlight_sample_size": 64,
+  "highlight_palette_size": 12,
+  "highlight_saturation_scale": 0.8,
+  "highlight_value_range": [0.4, 0.52],
+  "text_padding_ratio": 0.04,
+  "min_text_padding_px": 2,
   "model": "large-v3",
   "device": "cpu",
   "compute_type": "int8",
@@ -458,7 +461,6 @@ export const MAKE_ENG_POP_LYRICS_CONFIG = {
  * source_language/target_language는 원문과 번역의 언어 코드이며, 바꾸면 인식과 표시 순서가 달라져요.
  * source_label/target_label은 안내에 표시할 언어 이름이에요.
  * source_font_candidates는 일본어 원문 폰트 경로 목록이에요. 앞에서부터 존재하는 폰트를 사용해요.
- * ja_color는 일본어 글자색(RGB 문자열 또는 "auto")이에요. "auto"는 배경 밝기에 맞춰 색을 골라요.
  * translation_model은 로컬 번역 모델 ID, translation_family는 모델 종류예요. 바꾸면 번역 품질과 다운로드 용량이 달라져요.
  * translation_source_tag/translation_target_tag는 NLLB 원문/번역 언어 태그예요. 바꾸면 모델에서 사용하는 언어가 달라져요.
  * Python에서 JSON으로 읽으므로 큰따옴표와 JSON 문법을 유지해요.
@@ -469,7 +471,6 @@ export const MAKE_JA_POP_LYRICS_CONFIG = {
   "source_label": "일본어",
   "target_label": "한글",
   "source_font_candidates": ["C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/msgothic.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"],
-  "ja_color": "auto",
   "translation_model": "facebook/nllb-200-distilled-600M",
   "translation_family": "nllb",
   "translation_source_tag": "jpn_Jpan",
@@ -489,7 +490,7 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
   "merge_output_folder": "result/total_merge",
   "merge_timestamp_output": "result/total_merge_timestamp_result.txt",
   "merge_flat_input": true,
-  "merge_track_profiles": {"ko": "k_pop", "en": "eng_pop", "ja": "ja_pop"}
+  "merge_track_profiles": { "ko": "k_pop", "en": "eng_pop", "ja": "ja_pop" }
 };
 
 /**
@@ -502,7 +503,7 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
  */
 export const MACRO_POST_SUBMIT_CONFIG = {
   "timeout_seconds": 10,
-  "platform_timeout_seconds": {"Instagram": 45, "Threads": 30},
+  "platform_timeout_seconds": { "Instagram": 45, "Threads": 30 },
   "poll_interval_ms": 1000
 } as const;
 
@@ -562,9 +563,9 @@ export const YOUTUBE_BATCH_CONFIG = {
  */
 export const AUTO_BULK_UPLOAD_CONFIG = {
   "minimum_media_count": 2,
-  "skip_hotkey": {"id": 2, "modifiers": 16386, "virtual_key": 68, "poll_seconds": 0.1},
+  "skip_hotkey": { "id": 2, "modifiers": 16386, "virtual_key": 68, "poll_seconds": 0.1 },
   "separator": "---",
-  "sections": {"[TITLE]": "title", "[CONTENT]": "content", "[TAGS]": "tags", "[RATIO]": "ratio", "[TIME]": "time"},
+  "sections": { "[TITLE]": "title", "[CONTENT]": "content", "[TAGS]": "tags", "[RATIO]": "ratio", "[TIME]": "time" },
   "platforms": ["naver", "instagram", "threads", "tiktok", "youtube"],
   "disabled_platforms": ["facebook"],
   "video_only_platforms": ["youtube", "naver"],
@@ -572,7 +573,7 @@ export const AUTO_BULK_UPLOAD_CONFIG = {
   "youtube_interval_seconds": 0,
   "youtube_completion_wait_seconds": 0,
   "accounts": {
-    "first": {"MACRO_INPUT_FILE": "input_bulk1.txt", "MACRO_UPLOAD_DIR": "upload"},
+    "first": { "MACRO_INPUT_FILE": "input_bulk1.txt", "MACRO_UPLOAD_DIR": "upload" },
     "second": {
       "MACRO_INPUT_FILE": "input_bulk2.txt",
       "MACRO_UPLOAD_DIR": "upload2",

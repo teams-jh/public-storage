@@ -1,6 +1,7 @@
 """로컬 가사 인식·번역, 이미지 배치와 시간별 영상 렌더링."""
 
 import argparse
+from colorsys import hsv_to_rgb, rgb_to_hsv
 from decimal import Decimal
 from functools import lru_cache
 import hashlib
@@ -355,8 +356,29 @@ def wrap_lyric_line(text, font, width):
     return best[0][-1] or [""]
 
 
+def lyric_highlight_color(background, config):
+    from PIL import Image
+
+    sample = background.convert("RGB")
+    sample_size = config["highlight_sample_size"]
+    sample.thumbnail((sample_size, sample_size), Image.Resampling.BOX)
+    palette_size = config["highlight_palette_size"]
+    swatches = sample.quantize(colors=palette_size).convert("RGB").getcolors(palette_size)
+
+    def swatch_score(swatch):
+        count, color = swatch
+        return count * (max(color) - min(color)), count
+
+    _, color = max(swatches, key=swatch_score)
+    hue, saturation, value = rgb_to_hsv(*(channel / 255 for channel in color))
+    min_value, max_value = config["highlight_value_range"]
+    value = min(max_value, max(min_value, value))
+    return tuple(round(channel * 255) for channel in hsv_to_rgb(
+        hue, saturation * config["highlight_saturation_scale"], value))
+
+
 def lyric_frame(background, cues, current_index, config, font_path, rect, *, waiting=False, source_font_path=None):
-    from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageStat
+    from PIL import Image, ImageColor, ImageDraw, ImageFont
 
     image = background.convert("RGBA")
     overlay = Image.new("RGBA", image.size)
@@ -371,14 +393,11 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
     minimum = max(1, round(image.height * config["min_font_ratio"]))
     wrap_languages = config.get("auto_wrap_languages", [])
     font_styles = config.get("font_styles", {})
-    def line_layout(text, font_size, color, language):
+    def line_layout(text, font_size, language):
         path = source_font_path if source_font_path and language == config["source_language"] else font_path
         font = ImageFont.truetype(path, font_size)
         style = font_styles.get(path, {})
-        stroke = max(1, round(font_size * config["stroke_ratio"])) * config["stroke_multiplier"]
-        bold_ratio = style.get("bold_ratio", config["bold_ratio"])
-        bold = max(0, round(font_size * bold_ratio))
-        padding = bold + stroke
+        padding = max(config["min_text_padding_px"], round(font_size * config["text_padding_ratio"]))
         lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()] or [""]
         if language in wrap_languages:
             lines = [wrapped for line in lines
@@ -394,18 +413,16 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
         line_height = content_height + padding * 2
         line_gap = font_size * config["line_gap_ratio"]
         group_height = len(lines) * line_height + (len(lines) - 1) * line_gap
-        return (lines, font, color, bold, padding, line_height, line_gap, group_height)
+        return (lines, font, padding, line_height, line_gap, group_height)
 
     # 기본 크기는 영역 높이로만 정해요. 어느 문장이 길어도 다른 줄의 기본 크기는 같아요.
     for size in range(maximum, minimum - 1, -1):
         styles = (
-            (config["source_language"], size, config[f"{config['source_language']}_color"]),
-            (config["target_language"], max(1, min(size - 1, round(size * config["translation_font_scale"]))),
-             config[f"{config['target_language']}_color"]),
+            (config["source_language"], size),
+            (config["target_language"], max(1, min(size - 1, round(size * config["translation_font_scale"])))),
         )
         language_gap = size * config["language_gap_ratio"]
-        normal_height = sum(line_layout("", font_size, color, language)[-1]
-                            for language, font_size, color in styles)
+        normal_height = sum(line_layout("", font_size, language)[-1] for language, font_size in styles)
         if normal_height + language_gap <= available_height:
             break
     else:
@@ -413,15 +430,15 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
 
     minimum_sizes = [max(min(minimum, size), round(size * config["auto_wrap_min_font_scale"]))
                      if language in wrap_languages else min(minimum, size)
-                     for language, size, _ in styles]
+                     for language, size in styles]
     layouts = []
     for offset, cue in window:
         groups = []
-        for (language, normal_size, color), minimum_size in zip(styles, minimum_sizes):
+        for (language, normal_size), minimum_size in zip(styles, minimum_sizes):
             # 각 가사·언어의 너비를 따로 맞춰 주변 가사와 다른 언어의 크기를 유지해요.
             for font_size in range(normal_size, minimum_size - 1, -1):
-                group = line_layout(cue[language], font_size, color, language)
-                lines, font, _, _, padding, _, _, _ = group
+                group = line_layout(cue[language], font_size, language)
+                lines, font, padding, *_ = group
                 if max(font.getlength(line) for line in lines) + padding * 2 <= width:
                     break
             else:
@@ -459,19 +476,24 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
             offset, groups, _, gap = layouts[row]
             group = groups[language]
             groups[language] = line_layout(cues[current_index + offset][styles[language][0]],
-                                          group[1].size - 1, group[2], styles[language][0])
+                                          group[1].size - 1, styles[language][0])
             total = sum(group[-1] for group in groups) + gap
             layouts[row] = (offset, groups, total, gap)
             slot_sizes[offset + radius] = total + slot_gap
         extra = (height - sum(slot_sizes)) / len(slot_sizes)
         slot_sizes = [size + extra for size in slot_sizes]
 
-    stroke_color = config["stroke_color"]
-    fixed_outline = None if stroke_color == "auto" else ImageColor.getrgb(stroke_color)
-    threshold = config["contrast_threshold"]
-    dark = ImageColor.getrgb(config["contrast_dark_color"])
-    light = ImageColor.getrgb(config["contrast_light_color"])
-    brightness = background.convert("L")
+    text_color = ImageColor.getrgb(config["text_color"])
+    content_box = tuple(map(round, (x, y, x + width, y + height)))
+    content_left, content_top, content_right, content_bottom = content_box
+    panel_padding = round(image.height * config["panel_padding_ratio"])
+    panel_left = max(0, content_left - panel_padding)
+    panel_top = max(0, content_top - panel_padding)
+    panel_right = min(image.width, content_right + panel_padding)
+    panel_bottom = min(image.height, content_bottom + panel_padding)
+    panel_width = panel_right - panel_left
+    panel_color = (*ImageColor.getrgb(config["panel_color"]), round(255 * config["panel_opacity"]))
+    panel = Image.new("RGBA", (panel_width, panel_bottom - panel_top), panel_color)
 
     for offset, groups, total, language_gap in layouts:
         # 이전 가사의 자리를 남겨 대기→발화 전환 때 긴 가사도 위치가 바뀌지 않게 해요.
@@ -479,29 +501,22 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
             continue
         slot = offset + radius
         top = y + sum(slot_sizes[:slot]) + (slot_sizes[slot] - total) / 2
-        alpha = round(255 * (1 if offset == 0 and not waiting else config["context_opacity"]))
-        for lines, font, color, bold, padding, line_height, line_gap, group_height in groups:
+        active = offset == 0 and not waiting
+        if active:
+            band_top = max(panel_top, round(top - slot_gap / 2))
+            band_bottom = min(panel_bottom, round(top + total + slot_gap / 2))
+            original_background = background.crop(content_box)
+            band_color = (*lyric_highlight_color(original_background, config), round(255 * config["highlight_opacity"]))
+            panel.paste(band_color, (0, band_top - panel_top, panel_width, band_bottom - panel_top))
+        alpha = round(255 * (1 if active else config["context_opacity"]))
+        fill = (*text_color, alpha)
+        for lines, font, padding, line_height, line_gap, _ in groups:
             for line in lines:
                 position = (x + width / 2, top + padding)
-                if color == "auto":
-                    left, upper, right, lower = draw.textbbox(position, line, font=font, anchor="mt",
-                                                              stroke_width=padding)
-                    region = brightness.crop((max(0, left), max(0, upper),
-                                              min(image.width, right), min(image.height, lower)))
-                    on_light_background = ImageStat.Stat(region).mean[0] >= threshold
-                    fill_color = dark if on_light_background else light
-                    contrasting_stroke = light if on_light_background else dark
-                else:
-                    fill_color = ImageColor.getrgb(color)
-                    contrasting_stroke = light if ImageColor.getcolor(color, "L") < threshold else dark
-                fill = (*fill_color, alpha)
-                outline = (*(fixed_outline or contrasting_stroke), alpha)
-                draw.text(position, line, font=font, anchor="mt", fill=fill,
-                          stroke_width=padding, stroke_fill=outline)
-                draw.text(position, line, font=font, anchor="mt", fill=fill,
-                          stroke_width=bold, stroke_fill=fill)
+                draw.text(position, line, font=font, anchor="mt", fill=fill)
                 top += line_height + line_gap
             top += language_gap - line_gap
+    image.alpha_composite(panel, (panel_left, panel_top))
     return Image.alpha_composite(image, overlay).convert("RGB")
 
 
