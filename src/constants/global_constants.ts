@@ -166,6 +166,69 @@ export const MAKE_K_POP_VIDEO_FPS = 30;
 export const MAKE_MP4_AUDIO_BITRATE_KBPS = 192;
 
 /**
+ * make_dreamcore.py의 입력, 출력, 효과 설정이에요. Python에서 JSON으로 읽어요.
+ * - images_folder, mp3_folder, output_folder: 스크립트 기준 상대 경로예요. 바꾸면 기본 입력 위치와 저장 위치가 달라져요.
+ * - masks_folder_name: 이미지 폴더 옆 수면 마스크 폴더의 이름이에요. 바꾸면 자동으로 찾는 마스크 위치가 달라져요.
+ * - width, height: 출력 해상도(짝수 픽셀)예요. 높이면 프레임당 처리량과 인코딩 시간이 늘어요.
+ * - vhs_width_px: 확대 전 사진과 노이즈의 가로 해상도(픽셀)예요. 낮추면 윤곽이 부드러워지고 입자가 넓어져요.
+ * - fps: 출력 프레임 빈도(프레임/초)예요. 높이면 움직임이 부드러워지고 인코딩 시간이 늘어요.
+ * - transition_seconds: 장면이 겹치는 시간(초)이에요. 늘리면 디졸브가 길어지고 단독으로 보이는 시간이 짧아져요.
+ * - zoom_fraction, pan_fraction: 기본 배율과 화면 너비 대비 변화량(0~1)이에요. 높이면 카메라 이동이 커져요.
+ * - water_displacement_px: 출력 기준 물결 변위의 최대 크기(픽셀)예요. 높이면 물이 더 많이 움직여요.
+ * - water_wavelength_px, water_period_seconds: 물결 간격(픽셀)과 한 주기(초)예요. 높이면 물결이 더 넓고 느려져요.
+ * - water_glint_levels: 물빛의 최대 밝기 증가량(0~255 중 단계)이에요. 높이면 반짝임이 뚜렷해져요.
+ * - desaturation_fraction: 채도를 빼는 비율(0~1)이에요. 높이면 색이 더 옅어져요.
+ * - bloom_threshold, bloom_radius_px, bloom_strength: 빛 번짐의 밝기 기준(0~255), 블러 표준편차(픽셀), 합성 비율(0~1)이에요. 기준을 낮추면 번짐이 더 많은 곳에 생기고, 반경과 강도를 높이면 넓고 선명해져요.
+ * - brightness_period_seconds, brightness_fraction: 밝기 변화의 목표 주기(초)와 최대 변화 비율(0~1)이에요. 높이면 더 느리거나 뚜렷하게 변해요.
+ * - grain_levels, grain_shadow_levels: 밝은 곳과 어두운 곳에서의 흑백 노이즈 최대 변화량(0~127 중 명암 단계)이에요. 높이면 각 영역에서 입자가 더 뚜렷해져요.
+ * - grain_shadow_ceiling, grain_interval_frames: 그림자 추가 노이즈가 사라지는 명암값(1~255)과 새 패턴 사이 간격(프레임)이에요. 높이면 추가 노이즈가 더 밝은 영역까지 보이거나 패턴이 더 천천히 바뀌어요.
+ * - tracking_gap_min_seconds, tracking_gap_max_seconds: 가로 띠 사이의 최소·최대 대기 시간(초)이에요. 높이면 띠가 드물게 나타나요.
+ * - tracking_min_frames, tracking_max_frames: 가로 띠가 유지되는 최소·최대 프레임 수예요. 높이면 흔들림이 길어져요.
+ * - tracking_height_min_px, tracking_height_max_px: 가로 띠의 최소·최대 높이(출력 픽셀)예요. 높이면 세로로 더 넓은 영역이 흔들려요.
+ * - tracking_shift_min_px, tracking_shift_max_px: 띠 가운데의 최소·최대 좌우 이동량(출력 픽셀)이에요. 높이면 띠 안의 흔들림이 커져요.
+ * - tracking_band_levels: 띠 가운데의 최대 밝기 증가량(0~255 중 단계)이에요. 높이면 가로 띠가 선명해져요.
+ * - video_crf, encoder_preset: H.264 품질 값(0~51)과 속도 프리셋 이름이에요. CRF를 낮추면 화질과 파일 크기가 올라가고, 빠른 프리셋을 고르면 인코딩 시간이 줄어요.
+ */
+export const MAKE_DREAMCORE_CONFIG = {
+  "images_folder": "dreamcore/images",
+  "mp3_folder": "dreamcore/mp3",
+  "output_folder": "result/dreacore",
+  "masks_folder_name": "masks",
+  "width": 1920,
+  "height": 1080,
+  "vhs_width_px": 960,
+  "fps": 30,
+  "transition_seconds": 2,
+  "zoom_fraction": 0.04,
+  "pan_fraction": 0.01,
+  "water_displacement_px": 1.6,
+  "water_wavelength_px": 156,
+  "water_period_seconds": 5,
+  "water_glint_levels": 2.5,
+  "desaturation_fraction": 0.09,
+  "bloom_threshold": 211,
+  "bloom_radius_px": 9,
+  "bloom_strength": 0.22,
+  "brightness_period_seconds": 8,
+  "brightness_fraction": 0.007,
+  "grain_levels": 2,
+  "grain_shadow_levels": 6,
+  "grain_shadow_ceiling": 115,
+  "grain_interval_frames": 2,
+  "tracking_gap_min_seconds": 3,
+  "tracking_gap_max_seconds": 8,
+  "tracking_min_frames": 2,
+  "tracking_max_frames": 4,
+  "tracking_height_min_px": 7,
+  "tracking_height_max_px": 15,
+  "tracking_shift_min_px": 1,
+  "tracking_shift_max_px": 3,
+  "tracking_band_levels": 2,
+  "video_crf": 18,
+  "encoder_preset": "veryfast"
+} as const;
+
+/**
  * make_cutter.py에서 쓸 대사 감지와 MP4 저장 설정이에요.
  * - input_folder, output_folder: 스크립트 기준 입력·출력 폴더 이름이에요. 바꾸면 영상을 찾거나 저장하는 위치가 달라져요.
  * - sample_rate_hz: 음성 분석의 초당 샘플 수(Hz)예요. Silero VAD와 Whisper가 사용하는 16kHz에 맞춰요.
@@ -268,6 +331,13 @@ export const MAKE_POP_MERGE_SECONDS_PER_HOUR = 3600;
 export const MAKE_POP_MERGE_SECONDS_PER_MINUTE = 60;
 
 /**
+ * MP4에서 한글·영어 가사에 쓸 기본 글꼴 이름(문자열)이에요.
+ * Noto Sans KR Bold(700)는 "noto_sans_kr_bold", 카페24 동동체는 "cafe24_dongdong"으로 이 값만 바꿔 주세요.
+ * 바꾼 글꼴은 새로 렌더링하는 가사에 적용돼요. 기존 한 곡 영상에 적용하려면 --force로 다시 만들어 주세요.
+ */
+export const MAKE_MP4_LYRICS_FONT = "noto_sans_kr_bold";
+
+/**
  * 가사 영상 생성 설정. Python에서 JSON으로 읽으므로 키와 문자열은 큰따옴표를 사용해요.
  * input_folder/output_folder: make_mp4 폴더 기준 입력/결과 경로. 바꾸면 검색할 음원과 저장할 영상의 위치가 달라져요.
  * merge_input_folder/merge_output_folder: 합치기 모드의 make_mp4 기준 입력/결과 상대 경로. 바꾸면 하위 폴더 검색 위치와 합친 MP4의 저장 위치가 달라져요.
@@ -275,7 +345,10 @@ export const MAKE_POP_MERGE_SECONDS_PER_MINUTE = 60;
  * repeat_duration_seconds: 반복 영상이 반드시 초과해야 하는 기준 길이(초). 곡 전체 단위로 반복하며 마지막 곡을 자르지 않아요. 늘리면 반복 횟수와 파일 크기가 늘어나요.
  * repeat_gap_seconds: 반복되는 곡 사이의 무음 길이(초). 늘리면 곡 사이의 대기 시간이 길어져요. 첫 곡 앞과 마지막 곡 뒤에는 붙이지 않아요.
  * rect: 이미지 기준 x/y/너비/높이 비율(0~1). 바꾸면 한영 가사 영역이 이동해요.
- * font_candidates: 한글 폰트 경로 목록. 상대 경로는 make_mp4 폴더 기준이며 앞에서부터 존재하는 폰트를 사용해요.
+ * font_presets: 글꼴 이름별 파일 경로와 렌더링 설정이에요. file은 make_mp4 기준 상대 경로예요.
+ * font_presets의 bold_ratio는 글자 크기 대비 같은 색으로 추가할 획의 비율(0 이상)이에요. 0이면 Noto Sans KR Bold의 700 굵기를 그대로 써요. 생략하면 공통 bold_ratio를 써요.
+ * font_presets의 line_height_ratio는 글자 크기 대비 줄 높이의 최소 비율(0 초과)이에요. 1.0이면 글자 크기만큼 높이를 잡고, 실제 글자가 더 높으면 그만큼 늘려요. 값을 높이면 줄 사이 여백이 넓어져요. 생략하면 글꼴의 기본 높이를 써요.
+ * font_candidates: 선택한 글꼴 파일이 없을 때 쓸 한영 글꼴 경로 목록이에요. 앞에서부터 처음 있는 파일을 사용해요.
  * font_ratio/min_font_ratio: 이미지 높이 대비 기본/최소 글자 크기 비율. 한글·영어 각각 명시한 줄바꿈을 유지하며 줄별 너비와 묶음 높이에 맞춰 줄여요. 최소값을 낮추면 더 긴 문장이 들어가요.
  * source_language/target_language: 인식할 원문/번역 언어 코드. source_label/target_label은 안내에 표시할 언어 이름이에요. 바꾸면 인식·번역 방향과 화면의 위아래 언어가 달라져요.
  * translation_font_scale: 원문 글자 크기 대비 번역 글자 크기 비율(0~1). 줄이면 아래쪽 번역이 더 작게 보여요.
@@ -311,7 +384,11 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
   "repeat_duration_seconds": 3600,
   "repeat_gap_seconds": 3,
   "rect": [0.54, 0.16, 0.42, 0.68],
-  "font_candidates": ["Cafe24DongdongRegular.ttf", "C:/Windows/Fonts/malgun.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "/System/Library/Fonts/AppleSDGothicNeo.ttc"],
+  "font_presets": {
+    "noto_sans_kr_bold": { "file": "NotoSansKR-Bold.otf", "bold_ratio": 0, "line_height_ratio": 1.0 },
+    "cafe24_dongdong": { "file": "Cafe24DongdongRegular.ttf" }
+  },
+  "font_candidates": ["C:/Windows/Fonts/malgun.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "/System/Library/Fonts/AppleSDGothicNeo.ttc"],
   "font_ratio": 0.047,
   "min_font_ratio": 0.002,
   "translation_font_scale": 0.85,
@@ -511,9 +588,12 @@ export const AUTO_BULK_UPLOAD_CONFIG = {
  * profile_directory는 계정별 세션 경로 아래의 Chromium 프로필 폴더 이름이에요.
  * 바꾸면 YouTube 업로드와 재생목록 정리가 새 폴더를 열어 다시 로그인해야 할 수 있어요.
  * launch_args는 Chromium에 넘기는 시작 옵션 문자열 목록이에요. 바꾸면 브라우저의 시작 동작이 바뀌어요.
+ * schedule_time_timeout_ms는 Studio 예약 시간 항목을 찾고 입력값이 반영되기를 기다리는 단계별 한도(ms)예요.
+ * 값을 늘리면 느린 화면에서 선택을 더 오래 기다리고, 목록에 없는 시각을 직접 입력하기까지도 더 오래 걸려요.
  */
 export const YOUTUBE_BROWSER_CONFIG = {
   "profile_directory": "browser_youtube",
+  "schedule_time_timeout_ms": 1500,
   "launch_args": ["--disable-blink-features=AutomationControlled", "--start-maximized"]
 } as const;
 

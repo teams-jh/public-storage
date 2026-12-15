@@ -5,10 +5,34 @@
 - `make_mp4.py`: `merge_1hour` 폴더의 MP3·이미지로 가사 없는 `result/이름.mp4`를 만들어요. 기본으로 1시간을 넘도록 재생하고, `--option`으로 재생 횟수를 지정할 수 있어요.
 - `make_k_pop.py`: `k_pop` 폴더의 MP3·이미지로 한영 가사 영상과 1시간 반복 영상을 만들어요. 결과는 `result/k_pop`에 저장해요.
 - `make_eng_pop.py`: `eng_pop` 폴더의 MP3·이미지로 영어 또는 일본어 가사와 한글 번역을 넣어요. 결과는 `result/eng_pop`에 저장해요.
+- `make_dreamcore.py`는 `dreamcore` 폴더의 사진과 MP3로 드림코어 영상을 만들어요. 결과는 `result/dreacore`에 저장해요.
 
 `make_k_pop.py`와 `make_eng_pop.py`로 새로 만드는 영상은 합치기 영상과 같은 방식으로 곡 전체의 음량을 측정해 맞춰요. 곡 안의 강약은 유지하고, 목표 음량은 -16 LUFS, 오디오 인코딩 전 피크 상한은 -2 dBTP예요. 피크가 큰 곡은 목표 음량보다 작게 들릴 수 있어요. 두 값은 `src/constants/global_constants.ts`의 `MAKE_POP_MERGE_TARGET_LOUDNESS_LUFS`, `MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP`에서 함께 조절해요. 반복 영상도 보정한 한 곡 영상을 사용해요.
 
 기존 영상까지 음량을 맞추려면 `python .\make_k_pop.py --force` 또는 `python .\make_eng_pop.py --force`로 한 곡과 반복 영상을 다시 만들어 주세요. 옵션 2만 실행할 때 이미 한 곡 영상이 있으면 그 영상의 음량을 그대로 사용해요. 가사 JSON만 준비할 때는 음량을 보정하지 않아요.
+
+## 드림코어 영상 만들기
+
+Python 3.10 이상을 사용해요. 사진과 음원을 기본 폴더에 넣고 `macro/make_mp4`에서 아래 명령을 실행하면 모든 곡을 한 번에 처리해요.
+
+```powershell
+python -m pip install numpy Pillow opencv-python imageio-ffmpeg
+python .\make_dreamcore.py
+```
+
+- `dreamcore/images`에 16:9 사진을 넣어 주세요. PNG, JPG, JPEG, WebP를 지원해요. 파일명 순서로 보여 주므로, 원하는 순서가 있으면 `01-오아시스.png`처럼 번호를 앞에 붙여 주세요.
+- `dreamcore/mp3`에 MP3를 넣어 주세요. 곡마다 같은 사진 목록을 사용해 `result/dreacore/곡이름.mp4`를 만들어요. 같은 이름의 영상이 있으면 새 영상이 완성된 뒤 교체해요. 기존 파일이 열려 있어 교체할 수 없으면 같은 폴더에 새 이름으로 저장해요.
+- 수면 효과를 쓰려면 `dreamcore/masks`에 `01-오아시스.png`처럼 원본과 확장자 앞 이름이 같은 PNG 마스크를 넣어 주세요. 원본과 같은 비율로 만들고 물은 흰색, 튜브와 나무 등 나머지 영역은 검은색이나 투명으로 칠해 주세요.
+
+아래처럼 사진 폴더, 한 곡의 MP3, 출력 파일, 수면 마스크 폴더를 직접 지정할 수도 있어요. 여러 곡을 처리하려면 `--mp3`에 폴더를 넣고 `--output`에 저장할 폴더를 지정해 주세요.
+
+```powershell
+python .\make_dreamcore.py --images .\dreamcore\images --mp3 '.\dreamcore\mp3\Desert Oasis Loop.mp3' --output '.\result\dreacore\Oasis.mp4' --masks .\dreamcore\masks
+```
+
+1920×1080, 30fps, H.264와 AAC로 저장해요. 3분짜리 곡에 사진 10장을 넣으면 전환을 포함해 약 18초 간격으로 장면이 바뀌어요. 마지막 장면은 첫 사진으로 이어지고, 오디오는 원본 재생 길이로 AAC 인코딩해요. 확대율, 필름 질감, 수면 효과와 디졸브 시간은 [global_constants.ts](../../src/constants/global_constants.ts)의 `MAKE_DREAMCORE_CONFIG`에서 조절해요.
+
+VHS 질감을 위해 사진을 가로 960픽셀로 줄였다가 1080p로 부드럽게 확대해요. 밝은 반사광에는 은은하게 빛이 번지고, 어두운 곳에서는 흑백 노이즈가 조금 더 보여요. 가끔 얇은 가로 띠 안의 화면만 2~4프레임 동안 좌우로 1~3픽셀 움직여요.
 
 ## 여러 곡을 이어 붙이고 반복하기
 
@@ -55,7 +79,7 @@ python .\make_eng_pop.py 2    # 반복 영상만
 python .\make_eng_pop.py 3    # 없는 가사 JSON만
 ```
 
-영어 음성을 인식하고 한글로 번역해요. 영어를 위에, 한글을 영어 크기의 85%로 아래에 표시해요. 이전·현재·다음 최대 3개 가사, 주변 가사 불투명도 0.25, 줄바꿈 없이 글자 축소, 다음 발화 시작 시 전환, 곡 사이 3초 무음, 동동체 굵은 글자와 흰 테두리는 한국어 음악과 같아요. 미리보기 PNG는 만들지 않아요.
+영어 음성을 인식하고 한글로 번역해요. 영어를 위에, 한글을 영어 크기의 85%로 아래에 표시해요. 이전·현재·다음 최대 3개 가사, 주변 가사 불투명도 0.25, 줄바꿈 없이 글자 축소, 다음 발화 시작 시 전환, 곡 사이 3초 무음, 기본 글꼴과 테두리는 한국어 음악과 같아요. 미리보기 PNG는 만들지 않아요.
 
 기본 실행은 `result/eng_pop/곡이름.mp4`와 `result/eng_pop/곡이름_1hour.mp4`를 만들어요. 가사 JSON은 음원 옆의 `eng_pop/곡이름.lyrics.json`에 `en`(원문), `ko`(번역), `start`, `end`로 저장해요. `--offline`, `--force`, `--prepare-only`, `--dry-run`, `--folder`, `--font`, `--rect`, `--translation-backend` 등 나머지 옵션도 같아요.
 
@@ -154,6 +178,8 @@ python macro/make_mp4/make_k_pop.py --single-pass --offline --force
 ```
 
 ## 가사 위치와 글꼴
+
+한글·영어 가사는 기본으로 Noto Sans KR Bold(700)를 써요. 카페24 동동체로 바꾸려면 [global_constants.ts](../../src/constants/global_constants.ts)의 `MAKE_MP4_LYRICS_FONT` 값을 `"cafe24_dongdong"`으로 바꿔 주세요. Noto Sans KR Bold로 돌아가려면 `"noto_sans_kr_bold"`를 넣어 주세요. [Noto Sans KR 원본](https://github.com/notofonts/noto-cjk/blob/main/Sans/SubsetOTF/KR/NotoSansKR-Bold.otf) · [글꼴 라이선스](NotoSansKR-OFL.txt)
 
 긴 문장의 글자 크기는 가사와 언어별로 따로 줄여요. A·B·C 중 B만 길다면 B의 긴 줄만 작아지고 A·C와 B의 다른 언어는 원래 크기를 유지해요. 원문과 번역의 기본 크기 비율은 유지하되, 너비를 넘는 줄에만 축소를 적용해요.
 

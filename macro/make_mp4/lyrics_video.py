@@ -28,6 +28,16 @@ def settings(profile="k_pop"):
     config = read("MAKE_K_POP_LYRICS_CONFIG")
     if profile != "k_pop":
         config.update(read(f"MAKE_{profile.upper()}_LYRICS_CONFIG"))
+    font_name = read("MAKE_MP4_LYRICS_FONT")
+    presets = config.pop("font_presets")
+    if font_name not in presets:
+        choices = ", ".join(presets)
+        raise ValueError(f"글꼴 '{font_name}'을 찾을 수 없어요. MAKE_MP4_LYRICS_FONT를 {choices} 중 하나로 바꿔 주세요.")
+    config["font_candidates"].insert(0, presets[font_name]["file"])
+    font_folder = Path(__file__).resolve().parent
+    config["font_styles"] = {
+        str((font_folder / preset["file"]).resolve()): preset for preset in presets.values()
+    }
     return config
 
 
@@ -360,18 +370,28 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
     maximum = max(1, round(image.height * config["font_ratio"]))
     minimum = max(1, round(image.height * config["min_font_ratio"]))
     wrap_languages = config.get("auto_wrap_languages", [])
+    font_styles = config.get("font_styles", {})
     def line_layout(text, font_size, color, language):
         path = source_font_path if source_font_path and language == config["source_language"] else font_path
         font = ImageFont.truetype(path, font_size)
+        style = font_styles.get(path, {})
         stroke = max(1, round(font_size * config["stroke_ratio"])) * config["stroke_multiplier"]
-        bold = max(0, round(font_size * config["bold_ratio"]))
+        bold_ratio = style.get("bold_ratio", config["bold_ratio"])
+        bold = max(0, round(font_size * bold_ratio))
         padding = bold + stroke
         lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()] or [""]
         if language in wrap_languages:
             lines = [wrapped for line in lines
                      for wrapped in wrap_lyric_line(line, font, width - padding * 2)]
-        ascent, descent = font.getmetrics()
-        line_height = ascent + descent + padding * 2
+        line_height_ratio = style.get("line_height_ratio")
+        if line_height_ratio is None:
+            ascent, descent = font.getmetrics()
+            content_height = ascent + descent
+        else:
+            # 실제 그리는 위치를 기준으로 악센트처럼 기본 높이를 넘는 글자도 포함해요.
+            text_bottom = max(font.getbbox(line, anchor="mt")[3] for line in lines)
+            content_height = max(round(font_size * line_height_ratio), text_bottom)
+        line_height = content_height + padding * 2
         line_gap = font_size * config["line_gap_ratio"]
         group_height = len(lines) * line_height + (len(lines) - 1) * line_gap
         return (lines, font, color, bold, padding, line_height, line_gap, group_height)
