@@ -398,10 +398,10 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
     "cafe24_dongdong": { "file": "Cafe24DongdongRegular.ttf" }
   },
   "font_candidates": ["C:/Windows/Fonts/malgun.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "/System/Library/Fonts/AppleSDGothicNeo.ttc"],
-  "font_ratio": 0.047,
+  "font_ratio": 0.044,
   "min_font_ratio": 0.002,
-  "romanization_font_scale": 0.75,
-  "translation_font_scale": 0.85,
+  "romanization_font_scale": 0.85,
+  "translation_font_scale": 0.93,
   "context_radius": 1,
   "context_opacity": 0.25,
   "context_slot_gap_ratio": 0.1,
