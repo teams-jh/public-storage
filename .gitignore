@@ -178,4 +178,6 @@ macro/upload/*
 /macro/make_mp4/k_pop_merge/
 /macro/make_mp4/eng_pop_merge/
 /macro/make_mp4/total_merge/
+/macro/make_mp4/dreamcore/images/
+/macro/make_mp4/dreamcore/mp3/
 /macro/youtube_upload/
