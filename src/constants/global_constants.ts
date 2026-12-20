@@ -350,10 +350,16 @@ export const MAKE_MP4_LYRICS_FONT = "noto_sans_kr_bold";
  * font_candidates: 선택한 글꼴 파일이 없을 때 쓸 한영 글꼴 경로 목록이에요. 앞에서부터 처음 있는 파일을 사용해요.
  * font_ratio/min_font_ratio: 이미지 높이 대비 기본/최소 글자 크기 비율. 한글·영어 각각 명시한 줄바꿈을 유지하며 줄별 너비와 묶음 높이에 맞춰 줄여요. 최소값을 낮추면 더 긴 문장이 들어가요.
  * source_language/target_language: 인식할 원문/번역 언어 코드. source_label/target_label은 안내에 표시할 언어 이름이에요. 바꾸면 인식·번역 방향과 화면의 위아래 언어가 달라져요.
+ * romanization_language: 원문과 번역 사이에 표시할 발음 표기(로마자) JSON 키 이름이에요. null이면 발음 표기 줄을 쓰지 않아요.
+ * romanization_font_scale: 원문 글자 크기 대비 발음 표기(rom) 글자 크기 비율(0~1). 줄이면 가운데 발음 표기가 더 작게 보여요.
+ * romanization_language_gap_ratio: 원문·발음 표기·번역 3줄을 함께 표시할 때 원문 글자 크기 대비 줄 묶음 사이 간격 비율(0 이상). 늘리면 세 줄 사이가 넓어져요.
+ * deduplicate_same_translation: 원문과 번역 문장이 같을 때(예: 영어만 부르는 구간) 원문 한 줄만 표시할지 여부(불리언)예요. false면 같은 문장도 함께 표시해요.
  * translation_font_scale: 원문 글자 크기 대비 번역 글자 크기 비율(0~1). 줄이면 아래쪽 번역이 더 작게 보여요.
  * context_radius: 현재 가사 앞뒤에 표시할 가사 개수(각 방향 기준 개). 1이면 이전·현재·다음 최대 3개를 표시해요.
  * context_opacity: 이전·다음 가사와 발화 전 대기 가사의 불투명도(0~1). 낮추면 흐려지고 노래 중인 현재 가사는 불투명하게 표시해요.
  * context_slot_gap_ratio: 각 가사 영역 높이 대비 비워 둘 간격 비율(0~1). 늘리면 가사 묶음 사이 간격이 넓어져요.
+ * context_cue_gap_ratio: 원문 글자 크기 대비 이전·현재·다음 가사 묶음 사이의 최대 간격 비율(0 이상). 줄이면 묶음 사이 빈 여백이 줄어요. null이면 칸 높이 기준 간격을 그대로 써요.
+ * uniform_cue_box_height: 1줄·2줄·3줄 가사가 번갈아 나올 때도 모든 가사 칸과 강조 띠 높이를 기본 줄 수(rom이 있으면 3줄, 없으면 2줄)에 맞춰 일정하게 유지할지 여부(불리언)예요. true면 1줄 가사도 위아래에 균등한 여백을 두고 가운데에 배치해요.
  * line_gap_ratio/language_gap_ratio: 글자 크기 대비 줄/언어 사이 간격 비율. 늘리면 더 넓게 배치해요.
  * text_color/panel_color: 가사 글자와 가사 영역 배경의 RGB 색상 문자열이에요. 바꾸면 모든 언어에 적용돼요.
  * panel_opacity/highlight_opacity: 검은 패널과 현재 가사 띠의 불투명도(0~1)예요. 현재 가사 띠는 사진 위에 바로 합성해요. 각 값을 낮추면 해당 영역에 사진이 더 비쳐요.
@@ -375,8 +381,10 @@ export const MAKE_MP4_LYRICS_FONT = "noto_sans_kr_bold";
 export const MAKE_K_POP_LYRICS_CONFIG = {
   "source_language": "ko",
   "target_language": "en",
+  "romanization_language": "rom",
   "source_label": "한글",
   "target_label": "영어",
+  "deduplicate_same_translation": true,
   "input_folder": "k_pop",
   "output_folder": "result/k_pop",
   "merge_input_folder": "k_pop_merge",
@@ -384,7 +392,7 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
   "hour_suffix": "_1hour",
   "repeat_duration_seconds": 3600,
   "repeat_gap_seconds": 3,
-  "rect": [0.54, 0.16, 0.42, 0.68],
+  "rect": [0.42, 0.16, 0.54, 0.68],
   "font_presets": {
     "noto_sans_kr_bold": { "file": "NotoSansKR-Bold.otf", "line_height_ratio": 1.0 },
     "cafe24_dongdong": { "file": "Cafe24DongdongRegular.ttf" }
@@ -392,12 +400,16 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
   "font_candidates": ["C:/Windows/Fonts/malgun.ttf", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "/System/Library/Fonts/AppleSDGothicNeo.ttc"],
   "font_ratio": 0.047,
   "min_font_ratio": 0.002,
+  "romanization_font_scale": 0.75,
   "translation_font_scale": 0.85,
   "context_radius": 1,
   "context_opacity": 0.25,
   "context_slot_gap_ratio": 0.1,
+  "context_cue_gap_ratio": 1.2,
+  "uniform_cue_box_height": true,
   "line_gap_ratio": 0.3,
   "language_gap_ratio": 0.8,
+  "romanization_language_gap_ratio": 0.35,
   "text_color": "#ffffff",
   "panel_color": "#000000",
   "panel_opacity": 0.5,
@@ -444,8 +456,10 @@ export const MAKE_ENG_POP_LYRICS_CONFIG = {
   "merge_output_folder": "result/eng_pop_merge",
   "source_language": "en",
   "target_language": "ko",
+  "romanization_language": null,
   "source_label": "영어",
   "target_label": "한글",
+  "deduplicate_same_translation": false,
   "context_slot_gap_ratio": 0.2,
   "language_gap_ratio": 0.4,
   "auto_wrap_languages": ["en"],
@@ -468,8 +482,10 @@ export const MAKE_ENG_POP_LYRICS_CONFIG = {
 export const MAKE_JA_POP_LYRICS_CONFIG = {
   "source_language": "ja",
   "target_language": "ko",
+  "romanization_language": null,
   "source_label": "일본어",
   "target_label": "한글",
+  "deduplicate_same_translation": false,
   "source_font_candidates": ["C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/msgothic.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"],
   "translation_model": "facebook/nllb-200-distilled-600M",
   "translation_family": "nllb",
