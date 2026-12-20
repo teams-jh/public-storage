@@ -211,7 +211,7 @@ def main():
         "--site", "-s",
         type=str,
         default=None,
-        help="특정 사이트만 실행 (예: --site 칠성몰, --site chilsung)"
+        help="특정 사이트만 실행 (예: --site 온디스크, --site ondisk)"
     )
     parser.add_argument(
         "--headless",
