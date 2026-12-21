@@ -552,6 +552,18 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
  * - sign_width_ratio: 캔버스 전체 너비 대비 싸인 이미지 가로 비율(0~1)이에요. 늘리면 싸인이 더 크게 보여요.
  * - sign_margin_right_px/sign_margin_bottom_px: 영상 오른쪽·아래쪽 가장자리에서 싸인까지의 여백(픽셀)이에요.
  * - sign_opacity: 싸인 이미지의 불투명도(0~1)예요. 낮추면 은은한 워터마크처럼 보여요.
+ * - title_subtitle_text: 최초 가사 시작 전 인트로 화면에서 노래 제목 아래에 표시할 부제 문구예요.
+ * - title_latin_font_candidates/title_korean_font_candidates: 영문/한글 노래 제목에 랜덤으로 고를 디스플레이 글꼴 경로 목록이에요. 시스템에 존재하는 글꼴만 후보로 사용해요.
+ * - title_subtitle_font_candidates: 부제(COLOR CODED LYRICS)에 사용할 깔끔한 산세리프 글꼴 후보 목록이에요.
+ * - title_gradient_palettes: 인트로 노래 제목과 상단 바에 랜덤으로 적용할 2색 그라데이션 조합 목록이에요.
+ * - title_max_font_ratio/title_min_font_ratio: 캔버스 높이 대비 인트로 노래 제목의 최대·최소 글자 크기 비율(0~1)이에요.
+ * - title_subtitle_font_ratio: 캔버스 높이 대비 부제 글자 크기 비율(0~1)이에요.
+ * - title_subtitle_tracking_ratio: 부제 글자 사이의 추가 자간 비율(부제 글자 크기 대비)이에요.
+ * - title_subtitle_gap_px: 노래 제목과 아래 부제 사이의 세로 간격(픽셀)이에요.
+ * - title_padding_x_ratio: 인트로 제목 영역의 좌우 여백 비율(전체 너비 대비 0~0.5)이에요.
+ * - title_extrude_depth_px: 인트로 제목에 입체감을 주는 얇은 3D 음영 깊이(픽셀)예요.
+ * - title_shadow_offset_px/title_shadow_blur_px/title_shadow_opacity: 인트로 제목 아래에 드리우는 부드러운 그림자의 이동(픽셀), 블러 반경(픽셀), 불투명도(0~1)예요.
+ * - subtitle_extrude_depth_px/subtitle_shadow_offset_px/subtitle_shadow_blur_px/subtitle_shadow_opacity: 부제(COLOR CODED LYRICS)에 적용하는 3D 음영 깊이와 부드러운 그림자 설정이에요.
  * Python에서 JSON으로 읽으므로 객체 내부는 주석과 후행 쉼표 없이 JSON 문법을 유지해요.
  */
 export const MAKE_K_POP_COLOR_LYRICS_CONFIG = {
@@ -610,7 +622,58 @@ export const MAKE_K_POP_COLOR_LYRICS_CONFIG = {
   "sign_width_ratio": 0.18,
   "sign_margin_right_px": 32,
   "sign_margin_bottom_px": 24,
-  "sign_opacity": 1.0
+  "sign_opacity": 1.0,
+  "title_subtitle_text": "COLOR CODED LYRICS",
+  "title_latin_font_candidates": [
+    "C:/Windows/Fonts/Montserrat-Black.ttf",
+    "C:/Windows/Fonts/BarlowCondensed-Black.ttf",
+    "C:/Windows/Fonts/BebasNeue-Regular.ttf",
+    "C:/Windows/Fonts/Oswald-Bold.ttf",
+    "C:/Windows/Fonts/Raleway-Black.ttf",
+    "C:/Windows/Fonts/Lato-Black.ttf",
+    "C:/Windows/Fonts/RobotoSlab-Black.ttf",
+    "C:/Windows/Fonts/Dosis-ExtraBold.ttf",
+    "C:/Windows/Fonts/BAUHS93.TTF"
+  ],
+  "title_korean_font_candidates": [
+    "NotoSansKR-Bold.otf",
+    "C:/Windows/Fonts/NanumGothicExtraBold.ttf",
+    "C:/Windows/Fonts/KoPubDotumBold.ttf",
+    "C:/Windows/Fonts/NanumMyeongjoExtraBold.ttf",
+    "C:/Windows/Fonts/KoPubBatangBold.ttf",
+    "C:/Windows/Fonts/malgunbd.ttf"
+  ],
+  "title_subtitle_font_candidates": [
+    "C:/Windows/Fonts/Montserrat-Bold.ttf",
+    "C:/Windows/Fonts/Lato-Bold.ttf",
+    "NotoSansKR-Bold.otf"
+  ],
+  "title_gradient_palettes": [
+    ["#16265E", "#B8293D"],
+    ["#1E2559", "#147A8A"],
+    ["#4A1959", "#C4366F"],
+    ["#1F2937", "#2653B8"],
+    ["#124B42", "#1F8A5B"],
+    ["#6B1835", "#D15145"],
+    ["#3D231B", "#A67519"],
+    ["#2D1D66", "#8836B5"],
+    ["#12355B", "#1F75B8"],
+    ["#262B38", "#A84266"]
+  ],
+  "title_max_font_ratio": 0.165,
+  "title_min_font_ratio": 0.045,
+  "title_subtitle_font_ratio": 0.044,
+  "title_subtitle_tracking_ratio": 0.14,
+  "title_subtitle_gap_px": 30,
+  "title_padding_x_ratio": 0.08,
+  "title_extrude_depth_px": 4,
+  "title_shadow_offset_px": 9,
+  "title_shadow_blur_px": 10,
+  "title_shadow_opacity": 0.28,
+  "subtitle_extrude_depth_px": 2,
+  "subtitle_shadow_offset_px": 5,
+  "subtitle_shadow_blur_px": 6,
+  "subtitle_shadow_opacity": 0.26
 };
 
 /**

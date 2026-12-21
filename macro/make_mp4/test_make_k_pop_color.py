@@ -14,6 +14,52 @@ import make_k_pop_color as color_video
 
 
 class ColorLyricsTests(unittest.TestCase):
+    def test_extract_song_title_strips_album_brackets_and_track_numbers(self):
+        self.assertEqual(color_video.extract_song_title("[미니 1집 SCENEDROME] LOVE ATTACK"), "LOVE ATTACK")
+        self.assertEqual(color_video.extract_song_title("054. [Love Yourself 結 'Answer'] MIC Drop"), "MIC Drop")
+        self.assertEqual(color_video.extract_song_title("[정규 1집] [Special] 별빛처럼"), "별빛처럼")
+        self.assertEqual(color_video.extract_song_title("LOVE ATTACK"), "LOVE ATTACK")
+        self.assertEqual(color_video.extract_song_title("[ONLY BRACKETS]"), "[ONLY BRACKETS]")
+
+    def test_intro_frame_uses_title_card_before_first_cue_and_varies_style_by_seed(self):
+        config = dict(color_video.color_settings(), idle_gap_threshold_seconds=1.0)
+        font_path = color_video.find_font(config, None)
+        members = ["리브 - LIV", "제나 - ZENA"]
+        member_colors = color_video.assign_member_colors(members, config, seed=19)
+        cues = [
+            {"start": 2.5, "end": 4.0, "ko": "안녕", "en": "Hello", "members": ["리브 - LIV"]},
+        ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            images = root / "images"
+            images.mkdir()
+            Image.new("RGB", (400, 500), (220, 80, 90)).save(images / "리브 - LIV.png")
+            Image.new("RGB", (400, 500), (80, 120, 220)).save(images / "제나 - ZENA.png")
+            slots, cards = color_video.build_member_cards(members, member_colors, images, font_path, config)
+            work = root / "work"
+            work.mkdir()
+            timeline = color_video.render_color_track_frames(
+                slots,
+                cards,
+                member_colors,
+                cues,
+                Decimal("6.0"),
+                font_path,
+                config,
+                work,
+                song_title="LOVE ATTACK",
+                seed=19,
+            )
+            self.assertEqual(
+                [(path.name, length) for path, length in timeline],
+                [("intro.png", Decimal("2.5")), ("cue_0.png", Decimal("1.5")), ("idle.png", Decimal("2.0"))],
+            )
+            intro_a = color_video.render_intro_frame(slots, cards, "LOVE ATTACK", font_path, config, seed=1)
+            intro_b = color_video.render_intro_frame(slots, cards, "LOVE ATTACK", font_path, config, seed=99)
+            self.assertEqual(intro_a.size, (1920, 1080))
+            self.assertNotEqual(intro_a.tobytes(), intro_b.tobytes())
+
     def test_split_member_name_handles_korean_english_and_single_name(self):
         self.assertEqual(color_video.split_member_name("제나 - ZENA"), ("제나", "ZENA"))
         self.assertEqual(color_video.split_member_name("리브-LIV"), ("리브", "LIV"))
