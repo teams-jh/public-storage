@@ -510,6 +510,110 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
 };
 
 /**
+ * make_k_pop_color.py의 멤버별 컬러 코디드 가사 영상 설정이에요.
+ * 나머지 공통 항목(글꼴, 인코딩, 반복, 언어)은 MAKE_K_POP_LYRICS_CONFIG를 공유해요.
+ * - input_folder/output_folder: macro/make_mp4 기준 입력·결과 폴더 경로예요. 바꾸면 음원 검색과 MP4 저장 위치가 달라져요.
+ * - members_images_folder: 입력 폴더 아래에서 멤버 사진 파일을 찾는 하위 폴더 이름이에요. 바꾸면 멤버 사진 검색 위치가 달라져요.
+ * - width/height: 16:9 출력 영상 해상도(짝수 픽셀)예요. 높이면 선명도와 렌더링 시간이 함께 늘어요.
+ * - top_half_ratio: 전체 높이 중 상단 멤버 사진 영역이 차지하는 비율(0~1)이에요. 0.5이면 위아래를 정확히 절반으로 나눠요.
+ * - divider_bar_height_px: 상단 사진 바로 아래에 표시하는 가로 강조 바의 높이(픽셀)예요. 늘리면 경계선이 두꺼워져요.
+ * - active_tab_extension_px: 노래 중인 멤버 사진의 테두리가 가로 강조 바 아래로 내려오는 길이(픽셀)예요. 0이면 가로 바에 딱 맞게 정렬돼요.
+ * - active_border_width_px: 노래 중인 멤버 사진 둘레에 그리는 컬러 테두리 두께(픽셀)예요. 늘리면 강조 테두리가 더 뚜렷해져요.
+ * - active_border_highlight_mix: 활성 테두리의 블링블링한 광택 그라데이션에서 흰빛으로 밝아지는 최대 비율(0~1)이에요. 높이면 광택이 더 화사해져요.
+ * - active_border_shadow_scale: 활성 테두리 그라데이션의 깊은 음영 구간 밝기 배율(0~1)이에요. 낮추면 입체감 있는 대비가 커져요.
+ * - active_border_inner_rim_opacity: 활성 테두리 안쪽 경계에 그리는 얇은 하이라이트 선의 불투명도(0~1)예요.
+ * - active_inner_glow_px/active_inner_glow_opacity: 노래 중인 멤버 사진 안쪽 가장자리에 번지는 은은한 광채의 너비(픽셀)와 불투명도(0~1)예요.
+ * - active_sparkle_count/active_sparkle_opacity: 활성 테두리 위에 배치하는 반짝이(4각 별빛) 개수와 불투명도(0~1)예요. 0이면 별빛을 그리지 않아요.
+ * - divider_bar_gloss_mix: 가로 강조 바의 상단·대각 광택 그라데이션 밝기 비율(0~1)이에요. 높이면 바가 더 반짝여 보여요.
+ * - member_divider_width_px: 나란히 배치된 멤버 사진 사이의 흰색 구분선 너비(픽셀)예요. 0이면 빈틈없이 이어 붙여요.
+ * - portrait_crop_center_y: 멤버 사진을 세로로 자를 때 기준이 되는 세로 중심 비율(0~1)이에요. 0.25처럼 낮추면 얼굴과 머리가 위쪽으로 잘리지 않아요.
+ * - bottom_gradient_height_px: 가로 강조 바 아래로 퍼지는 은은한 그라데이션 높이(픽셀)예요. 늘리면 색 번짐이 아래로 더 길어져요.
+ * - bottom_gradient_opacity/multi_gradient_opacity: 단독 멤버/다수(또는 all) 구간에서 그라데이션 시작 불투명도(0~1)예요. 높이면 상단 색 번짐이 진해져요.
+ * - background_color/multi_member_color/idle_bar_color: 하단 배경, 2명 이상·all 가사 및 바, 대기 구간 바의 RGB 색상 문자열이에요.
+ * - member_name_vignette_ratio/member_name_vignette_opacity: 멤버 이름 가독성을 위해 사진 하단에 까는 어두운 그라데이션의 높이 비율(0~1)과 최대 불투명도(0~1)예요.
+ * - member_ko_font_ratio/member_en_font_ratio: 캔버스 높이 대비 멤버 한글·영어 이름 글자 크기 비율(0~1)이에요.
+ * - member_name_min_font_px: 멤버 수가 많을 때 이름 글자가 줄어드는 최소 크기(픽셀)예요.
+ * - member_name_gap_ratio: 한글 이름과 아래 영어 이름 사이의 세로 간격 비율(한글 글자 크기 대비)이에요.
+ * - member_name_bottom_margin_px: 멤버 사진 하단 경계에서 이름까지의 여백(픽셀)이에요.
+ * - member_name_stroke_ratio/member_name_min_stroke_px: 멤버 이름 외곽선 두께의 글자 크기 대비 비율과 최소 픽셀 값이에요.
+ * - member_name_fill_color: 멤버 이름 글자 내부 색상 문자열이에요. 외곽선에는 각 멤버의 고유 색상을 적용해요.
+ * - member_color_saturation_range: 멤버 색상 생성 시 사용하는 HSV 채도 [최소, 최대] 범위(0~1)예요. 높을수록 선명하고 회색·검은색과 멀어져요.
+ * - member_color_luminance_range: 흰 배경 가독성과 검은색 구분을 함께 지키기 위한 상대 휘도 [최소, 최대] 범위(0~1)예요.
+ * - member_color_hue_jitter_ratio: 색상환을 멤버 수로 나눈 구간 안에서 허용하는 색상 흔들림 비율(0~0.5)이에요. 낮추면 멤버 간 색상 간격이 더 균일해져요.
+ * - lyric_padding_x_ratio: 하단 가사 영역의 좌우 여백 비율(전체 너비 대비 0~0.5)이에요.
+ * - lyric_padding_top_px/lyric_padding_bottom_px: 하단 가사 영역의 위·아래 여백(픽셀)이에요.
+ * - font_ratio/min_font_ratio: 캔버스 높이 대비 하단 한글 가사 기본·최소 크기 비율이에요.
+ * - romanization_font_scale/translation_font_scale: 한글 가사 대비 로마자 발음(rom)·영어 번역(en) 크기 비율이에요.
+ * - language_gap_ratio/romanization_language_gap_ratio/line_gap_ratio: 언어 묶음 사이와 줄바꿈 줄 사이의 세로 간격 비율이에요.
+ * - idle_gap_threshold_seconds: 이전 가사 종료(end)와 다음 가사 시작(start) 사이 간격이 이 시간(초) 이상이면 모든 멤버를 흑백 대기 화면으로 돌려요. 0이면 모든 빈 구간을 대기 화면으로 처리해요.
+ * - all_member_tokens: 모든 멤버가 함께 부르는 구간으로 인식할 문자열 목록(대소문자 무시)이에요.
+ * - member_image_extensions: 멤버 이름으로 사진 파일을 찾을 때 우선 확인하는 확장자 목록이에요.
+ * - sign_image_path: 영상 오른쪽 아래에 넣을 싸인 이미지 경로(저장소 루트 기준 상대 경로, null이면 넣지 않음)예요.
+ * - sign_width_ratio: 캔버스 전체 너비 대비 싸인 이미지 가로 비율(0~1)이에요. 늘리면 싸인이 더 크게 보여요.
+ * - sign_margin_right_px/sign_margin_bottom_px: 영상 오른쪽·아래쪽 가장자리에서 싸인까지의 여백(픽셀)이에요.
+ * - sign_opacity: 싸인 이미지의 불투명도(0~1)예요. 낮추면 은은한 워터마크처럼 보여요.
+ * Python에서 JSON으로 읽으므로 객체 내부는 주석과 후행 쉼표 없이 JSON 문법을 유지해요.
+ */
+export const MAKE_K_POP_COLOR_LYRICS_CONFIG = {
+  "input_folder": "k_pop_color",
+  "output_folder": "result/k_pop_color",
+  "members_images_folder": "images",
+  "width": 1920,
+  "height": 1080,
+  "top_half_ratio": 0.5,
+  "divider_bar_height_px": 16,
+  "active_tab_extension_px": 0,
+  "active_border_width_px": 12,
+  "active_border_highlight_mix": 0.68,
+  "active_border_shadow_scale": 0.72,
+  "active_border_inner_rim_opacity": 0.72,
+  "active_inner_glow_px": 18,
+  "active_inner_glow_opacity": 0.28,
+  "active_sparkle_count": 5,
+  "active_sparkle_opacity": 0.92,
+  "divider_bar_gloss_mix": 0.45,
+  "member_divider_width_px": 3,
+  "portrait_crop_center_y": 0.25,
+  "bottom_gradient_height_px": 72,
+  "bottom_gradient_opacity": 0.30,
+  "multi_gradient_opacity": 0.14,
+  "background_color": "#ffffff",
+  "multi_member_color": "#000000",
+  "idle_bar_color": "#c8c8c8",
+  "member_name_vignette_ratio": 0.26,
+  "member_name_vignette_opacity": 0.38,
+  "member_ko_font_ratio": 0.036,
+  "member_en_font_ratio": 0.024,
+  "member_name_min_font_px": 14,
+  "member_name_gap_ratio": 0.16,
+  "member_name_bottom_margin_px": 22,
+  "member_name_stroke_ratio": 0.14,
+  "member_name_min_stroke_px": 3,
+  "member_name_fill_color": "#ffffff",
+  "member_color_saturation_range": [0.76, 0.90],
+  "member_color_luminance_range": [0.09, 0.24],
+  "member_color_hue_jitter_ratio": 0.14,
+  "lyric_padding_x_ratio": 0.05,
+  "lyric_padding_top_px": 56,
+  "lyric_padding_bottom_px": 44,
+  "font_ratio": 0.050,
+  "min_font_ratio": 0.014,
+  "romanization_font_scale": 0.78,
+  "translation_font_scale": 0.98,
+  "language_gap_ratio": 0.70,
+  "romanization_language_gap_ratio": 0.62,
+  "line_gap_ratio": 0.25,
+  "idle_gap_threshold_seconds": 1.0,
+  "all_member_tokens": ["all", "전체"],
+  "member_image_extensions": [".png", ".jpg", ".jpeg", ".webp"],
+  "sign_image_path": "public/sign/sign-blood-eng1.png",
+  "sign_width_ratio": 0.18,
+  "sign_margin_right_px": 32,
+  "sign_margin_bottom_px": 24,
+  "sign_opacity": 1.0
+};
+
+/**
  * Threads, Instagram, TikTok, 네이버 클립의 웹 게시·예약 요청 뒤 완료 확인 설정이에요.
  * timeout_seconds는 기본 확인 제한 시간(초), platform_timeout_seconds는 플랫폼별 확인 제한 시간(초)이에요.
  * 값을 늘리면 느린 완료 화면도 더 오래 확인하고, 다음 작업을 시작하기까지 더 오래 걸릴 수 있어요.

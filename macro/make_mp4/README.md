@@ -4,12 +4,31 @@
 
 - `make_mp4.py`: `merge_1hour` 폴더의 MP3·이미지로 가사 없는 `result/이름.mp4`를 만들어요. 기본으로 1시간을 넘도록 재생하고, `--option`으로 재생 횟수를 지정할 수 있어요.
 - `make_k_pop.py`: `k_pop` 폴더의 MP3·이미지로 한영 가사 영상과 1시간 반복 영상을 만들어요. 결과는 `result/k_pop`에 저장해요.
+- `make_k_pop_color.py`: `k_pop_color` 폴더의 MP3·가사 JSON과 `k_pop_color/images`의 멤버 사진으로 16:9 멤버별 컬러 코디드 가사 영상을 만들어요. 결과는 `result/k_pop_color`에 저장해요.
 - `make_eng_pop.py`: `eng_pop` 폴더의 MP3·이미지로 영어 또는 일본어 가사와 한글 번역을 넣어요. 결과는 `result/eng_pop`에 저장해요.
 - `make_dreamcore.py`는 `dreamcore` 폴더의 사진과 MP3로 드림코어 영상을 만들어요. 결과는 `result/dreacore`에 저장해요.
 
 `make_k_pop.py`와 `make_eng_pop.py`로 새로 만드는 영상은 합치기 영상과 같은 방식으로 곡 전체의 음량을 측정해 맞춰요. 곡 안의 강약은 유지하고, 목표 음량은 -16 LUFS, 오디오 인코딩 전 피크 상한은 -2 dBTP예요. 피크가 큰 곡은 목표 음량보다 작게 들릴 수 있어요. 두 값은 `src/constants/global_constants.ts`의 `MAKE_POP_MERGE_TARGET_LOUDNESS_LUFS`, `MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP`에서 함께 조절해요. 반복 영상도 보정한 한 곡 영상을 사용해요.
 
 기존 영상까지 음량을 맞추려면 `python .\make_k_pop.py --force` 또는 `python .\make_eng_pop.py --force`로 한 곡과 반복 영상을 다시 만들어 주세요. 옵션 2만 실행할 때 이미 한 곡 영상이 있으면 그 영상의 음량을 그대로 사용해요. 가사 JSON만 준비할 때는 음량을 보정하지 않아요.
+
+## 멤버별 컬러 코디드 가사 영상 만들기
+
+`macro/make_mp4/k_pop_color` 폴더에 이름이 같은 `.mp3`와 `.lyrics.json`(또는 `.json`)을 넣고, `k_pop_color/images` 폴더에 JSON의 `members` 이름과 같은 PNG(또는 JPG/WebP) 멤버 사진을 넣어요. `make_mp4` 폴더에서 아래처럼 실행해요.
+
+```powershell
+python .\make_k_pop_color.py              # 한 곡 16:9 컬러 코디드 MP4를 만들어요
+python .\make_k_pop_color.py --dry-run    # 연결된 곡과 멤버별 배정 색상만 확인해요
+python .\make_k_pop_color.py --force      # 이미 만든 MP4를 다시 만들어요
+python .\make_k_pop_color.py --seed 1234  # 멤버 색상 랜덤 시드를 직접 지정해요
+python .\make_k_pop_color.py 2            # 1시간 반복 영상을 만들어요
+```
+
+- 1920×1080 16:9 가로 화면을 위아래 절반으로 나눠 위에는 멤버 사진과 한글·영어 이름(`한글 - 영어` 형식), 아래에는 `ko` → `rom` → `en` 가사를 표시해요. `ko`와 `en`이 같은 구간은 한 줄만 표시해요.
+- 곡마다 고유 랜덤 시드로 멤버별 고유 색상(검은색 제외)을 배정해요. 노래하는 멤버 사진은 컬러와 테두리로 강조하고, 쉬는 멤버는 흑백으로 처리해요.
+- 단독 파트는 해당 멤버 색상으로 가사를 표시하고, 2명 이상이 함께 부르거나 `all` 구간은 가사를 검은색으로 표시해요. `all` 구간에서는 모든 멤버 사진이 컬러로 나와요.
+- 오른쪽 아래에 `public/sign/sign-blood-eng1.png` 싸인을 함께 넣어요(`--sign`으로 다른 이미지 지정 가능).
+- 결과는 `result/k_pop_color/곡이름.mp4`에 저장해요. 해상도·여백·색상 범위·대기 전환 간격은 [global_constants.ts](../../src/constants/global_constants.ts)의 `MAKE_K_POP_COLOR_LYRICS_CONFIG`에서 조절해요.
 
 ## 드림코어 영상 만들기
 
@@ -165,11 +184,14 @@ JSON을 수정하고 다시 실행하면 수정한 가사를 사용해요. `star
 ```json
 {
   "cues": [
-    {"start": 3.2, "end": 6.5, "ko": "오늘도 함께 걸어요", "en": "Let's walk together today"},
-    {"start": 8.0, "end": 11.4, "ko": "햇살을 따라가요", "en": "Follow the sunlight"}
+    {"start": 3.2, "end": 6.5, "ko": "오늘도 함께 걸어요", "rom": "Oneuldo hamkke georeoyo", "en": "Let's walk together today"},
+    {"start": 8.0, "end": 11.4, "ko": "햇살을 따라가요", "en": "Follow the sunlight"},
+    {"start": 12.0, "end": 14.2, "ko": "Yeah, we go up", "en": "Yeah, we go up"}
   ]
 }
 ```
+
+`make_k_pop.py`에서는 구간에 `"rom"`이 채워져 있으면 `ko` → `rom` → `en` 순서로 세 줄을 표시해요. `"rom"`이 없거나 비어 있으면 기존처럼 `ko` → `en` 두 줄을 표시해요. 영어만 부르는 구간처럼 `ko`와 `en` 문장이 같으면 `"rom"` 유무와 상관없이 `ko` 한 줄만 표시해요.
 
 한영 가사가 모두 있는 JSON에 `--offline`을 사용하면 모델 다운로드·인식·외부 번역 없이 만들어요. `source_language`는 실제 음원의 원문 언어예요. 스페인어 곡이라면 `es`를 유지하고 `en`·`ko`에 번역을 넣어요. 설정과 원문 언어가 달라도 두 언어가 모두 채워져 있으면 저장된 가사를 그대로 표시해요. 이 경우 빈 번역은 자동으로 채우지 않으므로 JSON에서 먼저 보완해 주세요. 자동 생성 JSON에는 원본 음원 SHA-256이 있어 음원을 교체하면 알려줘요. 새로 인식하려면 기존 JSON을 다른 이름으로 보관해 주세요. `--force`는 MP4만 다시 만들고 가사 JSON은 유지해요.
 
@@ -190,7 +212,7 @@ python macro/make_mp4/make_k_pop.py --single-pass --offline --force
 `--rect`는 가사 영역의 `왼쪽,위쪽,너비,높이`를 이미지 전체에 대한 0~1 비율로 지정해요. 기본값은 이 폴더 이미지의 오른쪽 빈 공간에 맞췄어요. 패널은 가사 영역의 상하좌우로 이미지 높이의 1.8%만큼 넓어져요. 여백은 `panel_padding_ratio`에서 조절해요.
 
 ```powershell
-python macro/make_mp4/make_k_pop.py --single-pass --rect 0.54,0.16,0.42,0.68 --font C:/Windows/Fonts/malgun.ttf
+python macro/make_mp4/make_k_pop.py --single-pass --rect 0.42,0.16,0.54,0.68 --font C:/Windows/Fonts/malgun.ttf
 ```
 
 `--folder`로 다른 입력 폴더를 지정할 수 있어요. 결과 폴더는 `make_mp4/result/k_pop`을 사용해요. 입력 폴더의 바로 아래 파일만 처리하고 하위 폴더는 검색하지 않아요.

@@ -48,10 +48,29 @@ def save_json(path, data):
     temporary.replace(path)
 
 
-def validate_cues(cues, duration, languages=("ko", "en")):
+def normalized_lyric_text(text):
+    """줄별 공백을 정리해 같은 가사 문장인지 비교할 문자열로 만들어요."""
+    return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
+
+
+def cue_display_languages(cue, config):
+    """한 가사 구간에서 화면에 표시할 언어 키 순서를 정해요."""
+    source = config["source_language"]
+    target = config["target_language"]
+    if (config.get("deduplicate_same_translation")
+            and normalized_lyric_text(cue[source]) == normalized_lyric_text(cue[target])):
+        return (source,)
+    romanization = config.get("romanization_language")
+    if romanization and isinstance(cue.get(romanization), str) and cue[romanization].strip():
+        return (source, romanization, target)
+    return (source, target)
+
+
+def validate_cues(cues, duration, languages=("ko", "en"), optional_languages=()):
     if not isinstance(cues, list) or not cues:
         raise ValueError("가사가 비어 있어요. lyrics.json에 가사와 시간을 넣어 주세요.")
     previous_end = 0
+    fills = []
     for index, cue in enumerate(cues, start=1):
         if not isinstance(cue, dict):
             raise ValueError(f"{index}번째 가사는 객체여야 해요.")
@@ -63,8 +82,24 @@ def validate_cues(cues, duration, languages=("ko", "en")):
             raise ValueError(f"{index}번째 시간을 확인해 주세요. 0~{duration:.3f}초 안에서 순서대로 겹치지 않아야 해요.")
         for language in languages:
             if not isinstance(cue.get(language), str) or not cue[language].strip():
+                if language == "ja":
+                    fallback = next(
+                        (cue[key] for key in ("en", "eng")
+                         if isinstance(cue.get(key), str) and cue[key].strip()),
+                        None,
+                    )
+                    if fallback is not None:
+                        fills.append((cue, fallback))
+                        continue
+                    raise ValueError(f"{index}번째 가사의 ja나 en 문장을 채워 주세요.")
                 raise ValueError(f"{index}번째 가사의 {language} 문장을 채워 주세요.")
+        for language in optional_languages:
+            value = cue.get(language)
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"{index}번째 가사의 {language} 문장은 문자열이어야 해요.")
         previous_end = end
+    for cue, text in fills:
+        cue["ja"] = text
     return cues
 
 
@@ -172,6 +207,7 @@ def track_lyrics_config(config, data):
 
 def load_lyrics(path, mp3, duration, args, config, *, data=None):
     source_language, target_language = config["source_language"], config["target_language"]
+    optional_languages = (config["romanization_language"],) if config.get("romanization_language") else ()
     with mp3.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
     if data is None and path.exists():
@@ -187,7 +223,7 @@ def load_lyrics(path, mp3, duration, args, config, *, data=None):
         if data.get("source_language", source_language) != source_language:
             # 원문 언어와 화면에 표시할 언어는 다를 수 있어요.
             # 저장된 자막을 표시하고, 다른 언어를 현재 번역 모델에 넘기지 않아요.
-            cues = validate_cues(data.get("cues"), duration, (source_language, target_language))
+            cues = validate_cues(data.get("cues"), duration, (source_language, target_language), optional_languages)
             print(f"원문 언어는 {data['source_language']}예요. 저장된 {config['source_label']}·"
                   f"{config['target_label']} 가사를 사용해요: {path.resolve()}", flush=True)
             return cues
@@ -203,9 +239,9 @@ def load_lyrics(path, mp3, duration, args, config, *, data=None):
         cues = [cue for cue in cues if cue["start"] < cue["end"] and cue[source_language]]
         data = {"source_sha256": digest, "recognition_model": args.model,
                 "source_language": source_language, "review_required": True, "cues": cues}
-        validate_cues(cues, duration, (source_language,))
+        validate_cues(cues, duration, (source_language,), optional_languages)
         save_json(path, data)
-    cues = validate_cues(data.get("cues"), duration, (source_language,))
+    cues = validate_cues(data.get("cues"), duration, (source_language,), optional_languages)
     missing = [cue for cue in cues if not isinstance(cue.get(target_language), str) or not cue[target_language].strip()]
     if missing and args.offline:
         raise ValueError(f"{config['target_label']} 가사가 비어 있어요. {path.name}의 {target_language} 문장을 채워 주세요.")
@@ -415,26 +451,63 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
         group_height = len(lines) * line_height + (len(lines) - 1) * line_gap
         return (lines, font, padding, line_height, line_gap, group_height)
 
+    source_language = config["source_language"]
+    target_language = config["target_language"]
+    romanization_language = config.get("romanization_language")
+    has_romanization = bool(romanization_language) and any(
+        romanization_language in cue_display_languages(cue, config) for cue in cues
+    )
+
+    def font_size_for(language, base_size):
+        if language == source_language:
+            return base_size
+        scale = (config["romanization_font_scale"] if language == romanization_language
+                 else config["translation_font_scale"])
+        return max(1, min(base_size - 1, round(base_size * scale)))
+
+    def language_gap_for(languages, base_size):
+        if len(languages) <= 1:
+            return 0
+        if romanization_language and romanization_language in languages:
+            return base_size * config["romanization_language_gap_ratio"]
+        return base_size * config["language_gap_ratio"]
+
     # 기본 크기는 영역 높이로만 정해요. 어느 문장이 길어도 다른 줄의 기본 크기는 같아요.
+    reference_sets = [(source_language, target_language)]
+    if has_romanization:
+        reference_sets.append((source_language, romanization_language, target_language))
     for size in range(maximum, minimum - 1, -1):
-        styles = (
-            (config["source_language"], size),
-            (config["target_language"], max(1, min(size - 1, round(size * config["translation_font_scale"])))),
-        )
-        language_gap = size * config["language_gap_ratio"]
-        normal_height = sum(line_layout("", font_size, language)[-1] for language, font_size in styles)
-        if normal_height + language_gap <= available_height:
+        reference_heights = []
+        for languages in reference_sets:
+            gap = language_gap_for(languages, size)
+            normal_height = (
+                sum(line_layout("", font_size_for(language, size), language)[-1] for language in languages)
+                + gap * max(0, len(languages) - 1)
+            )
+            reference_heights.append(normal_height)
+        if max(reference_heights) <= available_height:
             break
     else:
         raise ValueError("가사 영역의 높이가 부족해요. --rect를 넓혀 주세요.")
 
-    minimum_sizes = [max(min(minimum, size), round(size * config["auto_wrap_min_font_scale"]))
-                     if language in wrap_languages else min(minimum, size)
-                     for language, size in styles]
+    standard_box_height = reference_heights[-1] if config.get("uniform_cue_box_height") else 0
+
+    def minimum_size_for(language, normal_size):
+        if language in wrap_languages:
+            return max(min(minimum, normal_size), round(normal_size * config["auto_wrap_min_font_scale"]))
+        return min(minimum, normal_size)
+
     layouts = []
     for offset, cue in window:
+        row_languages = cue_display_languages(cue, config)
+        row_styles = [
+            (language, normal_size, minimum_size_for(language, normal_size))
+            for language in row_languages
+            for normal_size in (font_size_for(language, size),)
+        ]
+        row_gap = language_gap_for(row_languages, size)
         groups = []
-        for (language, normal_size), minimum_size in zip(styles, minimum_sizes):
+        for language, normal_size, minimum_size in row_styles:
             # 각 가사·언어의 너비를 따로 맞춰 주변 가사와 다른 언어의 크기를 유지해요.
             for font_size in range(normal_size, minimum_size - 1, -1):
                 group = line_layout(cue[language], font_size, language)
@@ -444,41 +517,42 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
             else:
                 raise ValueError("가사가 영역보다 길어요. JSON에서 짧은 구간으로 나누거나 --rect를 넓혀 주세요.")
             groups.append(group)
-        total = sum(group[-1] for group in groups) + language_gap
-        layouts.append((offset, groups, total, language_gap))
+        total = sum(group[-1] for group in groups) + row_gap * max(0, len(groups) - 1)
+        layouts.append((offset, row_styles, groups, total, row_gap))
 
     # 여러 줄이 있는 구간은 주변 칸의 여유 공간을 먼저 사용해요.
     # 모두 한 줄이면 기존의 고정된 칸과 글자 크기를 그대로 유지해요.
     slot_sizes = [slot_height] * (radius * 2 + 1)
     slot_gap = slot_height - available_height
-    if any(total > available_height for _, _, total, _ in layouts):
+    if any(total > available_height for _, _, _, total, _ in layouts):
         if wrap_languages:
             # 여백은 보이는 가사 묶음에만 배정해 긴 현재 가사의 공간을 남겨요.
             slot_sizes = [0] * len(slot_sizes)
-        for offset, _, total, _ in layouts:
+        for offset, _, _, total, _ in layouts:
             slot_sizes[offset + radius] = total + slot_gap
         while sum(slot_sizes) > height:
-            candidates = [(row, language) for row, (_, groups, total, _) in enumerate(layouts)
+            candidates = [(row, group_index) for row, (_, row_styles, groups, total, _) in enumerate(layouts)
                           if total > available_height
-                          for language, group in enumerate(groups)
-                          if group[1].size > minimum_sizes[language]
+                          for group_index, group in enumerate(groups)
+                          if group[1].size > row_styles[group_index][2]
                           and (not wrap_languages or len(group[0]) > 1)]
             if not candidates:
-                if wrap_languages and any(offset != 0 for offset, _, _, _ in layouts):
+                if wrap_languages and any(offset != 0 for offset, _, _, _, _ in layouts):
                     # 현재 가사는 읽을 수 있는 크기로 남기고 먼 주변 가사부터 생략해요.
-                    row = max((row for row, (offset, _, _, _) in enumerate(layouts) if offset != 0),
+                    row = max((row for row, (offset, _, _, _, _) in enumerate(layouts) if offset != 0),
                               key=lambda row: abs(layouts[row][0]))
-                    offset, _, _, _ = layouts.pop(row)
+                    offset, _, _, _, _ = layouts.pop(row)
                     slot_sizes[offset + radius] = 0
                     continue
                 raise ValueError("가사 영역의 높이가 부족해요. JSON에서 구간을 나누거나 --rect를 넓혀 주세요.")
-            row, language = max(candidates, key=lambda item: layouts[item[0]][1][item[1]][-1])
-            offset, groups, _, gap = layouts[row]
-            group = groups[language]
-            groups[language] = line_layout(cues[current_index + offset][styles[language][0]],
-                                          group[1].size - 1, styles[language][0])
-            total = sum(group[-1] for group in groups) + gap
-            layouts[row] = (offset, groups, total, gap)
+            row, group_index = max(candidates, key=lambda item: layouts[item[0]][2][item[1]][-1])
+            offset, row_styles, groups, _, gap = layouts[row]
+            language = row_styles[group_index][0]
+            group = groups[group_index]
+            groups[group_index] = line_layout(cues[current_index + offset][language],
+                                              group[1].size - 1, language)
+            total = sum(group[-1] for group in groups) + gap * max(0, len(groups) - 1)
+            layouts[row] = (offset, row_styles, groups, total, gap)
             slot_sizes[offset + radius] = total + slot_gap
         extra = (height - sum(slot_sizes)) / len(slot_sizes)
         slot_sizes = [size + extra for size in slot_sizes]
@@ -495,21 +569,46 @@ def lyric_frame(background, cues, current_index, config, font_path, rect, *, wai
     panel_color = (*ImageColor.getrgb(config["panel_color"]), round(255 * config["panel_opacity"]))
     panel = Image.new("RGBA", (panel_width, panel_bottom - panel_top), panel_color)
 
-    for offset, groups, total, language_gap in layouts:
+    box_heights = {
+        offset: max(total, min(standard_box_height, slot_sizes[offset + radius] - slot_gap))
+        for offset, _, _, total, _ in layouts
+    }
+    slot_tops = {
+        offset: y + sum(slot_sizes[:offset + radius]) + (slot_sizes[offset + radius] - box_heights[offset]) / 2
+        for offset, _, _, _, _ in layouts
+    }
+    max_cue_gap_ratio = config.get("context_cue_gap_ratio")
+    if max_cue_gap_ratio is not None and 0 in slot_tops:
+        max_cue_gap = size * max_cue_gap_ratio
+        # 현재 가사를 기준으로 위·아래 가사의 과도한 빈 여백만 줄여요.
+        offsets = sorted(slot_tops)
+        center_pos = offsets.index(0)
+        for index in range(center_pos - 1, -1, -1):
+            offset = offsets[index]
+            below_top = slot_tops[offsets[index + 1]]
+            slot_tops[offset] = max(slot_tops[offset], below_top - max_cue_gap - box_heights[offset])
+        for index in range(center_pos + 1, len(offsets)):
+            offset = offsets[index]
+            above_offset = offsets[index - 1]
+            above_bottom = slot_tops[above_offset] + box_heights[above_offset]
+            slot_tops[offset] = min(slot_tops[offset], above_bottom + max_cue_gap)
+
+    for offset, _, groups, total, language_gap in layouts:
         # 이전 가사의 자리를 남겨 대기→발화 전환 때 긴 가사도 위치가 바뀌지 않게 해요.
         if waiting and offset < 0:
             continue
-        slot = offset + radius
-        top = y + sum(slot_sizes[:slot]) + (slot_sizes[slot] - total) / 2
+        box_top = slot_tops[offset]
+        box_height = box_heights[offset]
         active = offset == 0 and not waiting
         if active:
-            band_top = max(panel_top, round(top - slot_gap / 2))
-            band_bottom = min(panel_bottom, round(top + total + slot_gap / 2))
+            band_top = max(panel_top, round(box_top - slot_gap / 2))
+            band_bottom = min(panel_bottom, round(box_top + box_height + slot_gap / 2))
             original_background = background.crop(content_box)
             band_color = (*lyric_highlight_color(original_background, config), round(255 * config["highlight_opacity"]))
             panel.paste(band_color, (0, band_top - panel_top, panel_width, band_bottom - panel_top))
         alpha = round(255 * (1 if active else config["context_opacity"]))
         fill = (*text_color, alpha)
+        top = box_top + (box_height - total) / 2
         for lines, font, padding, line_height, line_gap, _ in groups:
             for line in lines:
                 position = (x + width / 2, top + padding)

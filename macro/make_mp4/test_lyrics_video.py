@@ -436,6 +436,41 @@ class LyricsTests(unittest.TestCase):
             self.assertLess(calls[0][0], calls[1][0])
             self.assertLess(calls[2][0], calls[3][0])
 
+    def test_japanese_missing_ja_falls_back_to_english_or_raises(self):
+        cues = [
+            dict(start=0, end=1, ko="(Pinball)", en="(Pinball)"),
+            dict(start=1, end=2, ko="봄이 왔어요", en="Spring has come", ja="春が来た"),
+            dict(start=2, end=3, ko="오 와우", en="Oh, wow", ja="   "),
+            dict(start=3, end=4, ko="좋아", eng="Nice", ja=""),
+        ]
+        validated = video.validate_cues(cues, 5, ("ja",))
+        self.assertEqual([cue["ja"] for cue in validated], ["(Pinball)", "春が来た", "Oh, wow", "Nice"])
+
+        for missing in (dict(start=1, end=2, ko="빈 가사"),
+                        dict(start=1, end=2, ko="빈 가사", en=""),
+                        dict(start=1, end=2, ko="빈 가사", en="   ", ja="")):
+            with self.subTest(missing=missing):
+                first = dict(start=0, end=1, ko="(Pinball)", en="(Pinball)")
+                with self.assertRaisesRegex(ValueError, "2번째 가사의 ja나 en 문장을 채워 주세요"):
+                    video.validate_cues([first, missing], 5, ("ja",))
+                self.assertNotIn("ja", first)
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            mp3 = folder / "song.mp3"
+            mp3.write_bytes(b"audio")
+            path = mp3.with_suffix(".lyrics.json")
+            data = dict(source_language="ja", cues=[
+                dict(start=0, end=1, ko="(Pinball)", en="(Pinball)"),
+                dict(start=1, end=2, ko="봄이 왔어요", en="Spring has come", ja="春が来た"),
+            ])
+            video.save_json(path, data)
+            original = path.read_bytes()
+            config = video.track_lyrics_config(video.settings("eng_pop"), data)
+            loaded = video.load_lyrics(path, mp3, 3, argparse.Namespace(offline=True), config)
+            self.assertEqual([cue["ja"] for cue in loaded], ["(Pinball)", "春が来た"])
+            self.assertEqual(path.read_bytes(), original)
+
     def test_eng_pop_mp4_sync_and_silent_repeat(self):
         config = video.settings("eng_pop")
         with patch.object(video, "settings", return_value=config):
@@ -834,6 +869,7 @@ class LyricsTests(unittest.TestCase):
                                      capture_output=True, check=True).stdout
                 return Image.frombytes("RGB", (640, 360), raw)
 
+            panel_left = round(640 * config["rect"][0]) - round(360 * config["panel_padding_ratio"])
             waiting = frame_at(0.2)
             for seconds, visible in [(0.46, False), (0.54, True), (1.04, True),
                                      (0.7, True), (1.2, True), (1.7, True), (2.5, True),
@@ -842,8 +878,8 @@ class LyricsTests(unittest.TestCase):
                 with self.subTest(seconds=seconds):
                     frame = frame_at(seconds)
                     difference = ImageChops.difference(waiting, frame)
-                    right = sum(ImageStat.Stat(difference.crop((340, 0, 640, 360))).mean)
-                    left = sum(ImageStat.Stat(difference.crop((0, 0, 330, 360))).mean)
+                    right = sum(ImageStat.Stat(difference.crop((panel_left, 0, 640, 360))).mean)
+                    left = sum(ImageStat.Stat(difference.crop((0, 0, panel_left - 2, 360))).mean)
                     self.assertLess(left, 1)
                     if visible:
                         self.assertGreater(right, 1)
@@ -851,7 +887,7 @@ class LyricsTests(unittest.TestCase):
                         self.assertLess(right, 1)
 
             def text_difference(first, second):
-                difference = ImageChops.difference(frame_at(first), frame_at(second)).crop((340, 0, 640, 360))
+                difference = ImageChops.difference(frame_at(first), frame_at(second)).crop((panel_left, 0, 640, 360))
                 return sum(ImageStat.Stat(difference).mean)
 
             # 첫 가사는 1초에 끝나지만 다음 발화가 시작되는 1.5초까지 유지돼요.
@@ -892,6 +928,233 @@ class LyricsTests(unittest.TestCase):
                 recognition.assert_not_called()
                 translation.assert_called_once_with("둘째 문장", config)
             self.assertEqual([cue["en"] for cue in result], ["First line", "Second line"])
+
+    def test_k_pop_renders_ko_rom_en_order_and_deduplicates_identical_ko_en(self):
+        from PIL import ImageDraw
+
+        config = video.settings("k_pop")
+        font = video.find_font(config, None)
+        background = Image.new("RGB", (1920, 1080), "#2b3a4a")
+        cues = [
+            dict(ko="You know you're in trouble", rom="You know you're in trouble",
+                 en="You know you're in trouble"),
+            dict(ko="눈을 뜬 순간 피어나", rom="Nuneul tteun sungan pieona",
+                 en="Blooming the moment I open my eyes"),
+            dict(ko="햇살을 따라가요", en="Follow the sunlight"),
+            dict(ko="Yeah, we go up", en="  Yeah,   we go up "),
+            dict(ko="오늘도 함께 걸어요", rom="   ", en="Let's walk together today"),
+        ]
+        original = ImageDraw.ImageDraw.text
+
+        def render_calls(index, *, waiting=False):
+            calls = []
+
+            def track(drawer, position, text, **options):
+                calls.append((
+                    text,
+                    position,
+                    options["font"].size,
+                    drawer.textbbox(position, text, font=options["font"], anchor=options["anchor"]),
+                ))
+                return original(drawer, position, text, **options)
+
+            with patch.object(ImageDraw.ImageDraw, "text", new=track):
+                video.lyric_frame(background, cues, index, config, font, config["rect"], waiting=waiting)
+            return calls
+
+        calls = render_calls(1)
+        texts = [text for text, _, _, _ in calls]
+        self.assertEqual(texts, [
+            "You know you're in trouble",
+            "눈을 뜬 순간 피어나",
+            "Nuneul tteun sungan pieona",
+            "Blooming the moment I open my eyes",
+            "햇살을 따라가요",
+            "Follow the sunlight",
+        ])
+        ys = [position[1] for _, position, _, _ in calls]
+        self.assertEqual(ys, sorted(ys))
+        ko_size, rom_size, en_size = calls[1][2], calls[2][2], calls[3][2]
+        self.assertGreater(ko_size, en_size)
+        self.assertGreater(ko_size, rom_size)
+        self.assertEqual(calls[1][2], calls[4][2])
+        x, y, width, height = [value * dimension for value, dimension in
+                               zip(config["rect"], (*background.size, *background.size))]
+        for _, _, _, (left, top, right, bottom) in calls:
+            self.assertGreaterEqual(left, x)
+            self.assertLessEqual(right, x + width)
+            self.assertGreaterEqual(top, y)
+            self.assertLessEqual(bottom, y + height)
+
+        # rom이 없는 구간에서도 ko와 en이 같으면 ko 한 줄만 나오고, rom이 공백이면 ko·en 두 줄만 나와요.
+        tail_calls = render_calls(3)
+        self.assertEqual([text for text, _, _, _ in tail_calls], [
+            "햇살을 따라가요",
+            "Follow the sunlight",
+            "Yeah, we go up",
+            "오늘도 함께 걸어요",
+            "Let's walk together today",
+        ])
+
+        # 대기 화면에서 발화 화면으로 바뀔 때 rom 포함 가사도 위치와 크기가 유지돼요.
+        waiting_calls = render_calls(1, waiting=True)
+        active_by_text = {text: (position, size) for text, position, size, _ in calls}
+        self.assertEqual([text for text, _, _, _ in waiting_calls], texts[1:])
+        for text, position, size, _ in waiting_calls:
+            self.assertEqual((position, size), active_by_text[text])
+
+    def test_k_pop_long_rom_shrinks_only_rom_and_handles_explicit_line_breaks(self):
+        from PIL import ImageDraw
+
+        config = video.settings("k_pop")
+        font = video.find_font(config, None)
+        background = Image.new("RGB", (1200, 600), "#facddd")
+        original = ImageDraw.ImageDraw.text
+
+        def sizes_and_boxes(rows):
+            sizes, boxes = {}, []
+
+            def track(drawer, position, text, **options):
+                sizes[text] = options["font"].size
+                boxes.append(drawer.textbbox(position, text, font=options["font"], anchor=options["anchor"]))
+                return original(drawer, position, text, **options)
+
+            with patch.object(ImageDraw.ImageDraw, "text", new=track):
+                video.lyric_frame(background, rows, 1, config, font, config["rect"])
+            return sizes, boxes
+
+        base = [
+            dict(ko="가사 A", rom="Gasa A", en="Line A"),
+            dict(ko="가사 B", rom="Gasa B", en="Line B"),
+            dict(ko="가사 C", rom="Gasa C", en="Line C"),
+        ]
+        normal, _ = sizes_and_boxes(base)
+        long_rom = [dict(cue) for cue in base]
+        long_rom[1]["rom"] = "A very long romanization lyric " * 12
+        actual, _ = sizes_and_boxes(long_rom)
+        long_text = " ".join(long_rom[1]["rom"].split())
+        self.assertLess(actual[long_text], normal["Gasa B"])
+        for text, size in normal.items():
+            if text != "Gasa B":
+                self.assertEqual(actual[text], size)
+
+        multiline = [
+            dict(ko="첫 줄\n둘째 줄", rom="Cheot jul\nDuljjae jul", en="First line\nSecond line")
+        ] * 3
+        _, boxes = sizes_and_boxes(multiline)
+        x, y, width, height = [value * dimension for value, dimension in
+                               zip(config["rect"], (*background.size, *background.size))]
+        for left, top, right, bottom in boxes:
+            self.assertGreaterEqual(left, x)
+            self.assertLessEqual(right, x + width)
+            self.assertGreaterEqual(top, y)
+            self.assertLessEqual(bottom, y + height)
+
+    def test_rom_validation_and_eng_pop_isolation(self):
+        from PIL import ImageDraw
+
+        with tempfile.TemporaryDirectory() as directory:
+            mp3 = Path(directory) / "song.mp3"
+            mp3.write_bytes(b"audio")
+            path = mp3.with_suffix(".lyrics.json")
+            valid = dict(cues=[
+                dict(start=0, end=1, ko="안녕", rom="Annyeong", en="Hello"),
+                dict(start=1, end=2, ko="반가워", rom="", en="Nice to meet you"),
+                dict(start=2, end=3, ko="Yeah", en="Yeah"),
+            ])
+            video.save_json(path, valid)
+            loaded = video.load_lyrics(path, mp3, 4, argparse.Namespace(offline=True), video.settings("k_pop"))
+            self.assertEqual(loaded, valid["cues"])
+
+            invalid = dict(cues=[dict(start=0, end=1, ko="안녕", rom=123, en="Hello")])
+            video.save_json(path, invalid)
+            with self.assertRaisesRegex(ValueError, "rom 문장은 문자열"):
+                video.load_lyrics(path, mp3, 4, argparse.Namespace(offline=True), video.settings("k_pop"))
+
+        eng_config = video.settings("eng_pop")
+        font = video.find_font(eng_config, None)
+        background = Image.new("RGB", (1200, 600), "black")
+        calls = []
+        original = ImageDraw.ImageDraw.text
+
+        def track(drawer, position, text, **options):
+            calls.append(text)
+            return original(drawer, position, text, **options)
+
+        with patch.object(ImageDraw.ImageDraw, "text", new=track):
+            video.lyric_frame(background, [dict(en="Yeah", rom="Ye-ah", ko="Yeah")],
+                              0, eng_config, font, eng_config["rect"])
+        self.assertEqual(calls, ["Yeah", "Yeah"])
+
+    def test_single_line_cues_keep_uniform_height_and_60_percent_area(self):
+        from PIL import ImageDraw
+
+        config = video.settings("k_pop")
+        font = video.find_font(config, None)
+        background = Image.new("RGB", (1920, 1080), "#2b3a4a")
+        cues = [
+            dict(ko="Mano a mano, I see you in slow-mo",
+                 rom="Mano a mano, I see you in slow-mo",
+                 en="Mano a mano, I see you in slow-mo"),
+            dict(ko="You know you're in trouble, ooh-hoo-hoo-hoo",
+                 rom="You know you're in trouble, ooh-hoo-hoo-hoo",
+                 en="You know you're in trouble, ooh-hoo-hoo-hoo"),
+            dict(ko="발버둥 쳐봐 어차피 손바닥 위에서 못 나가, you know that",
+                 rom="Balbeodung chyeobwa eochapi sonbadak wieseo mot naga, you know that",
+                 en="Try to struggle, you can't escape the palm of my hand anyway, you know that"),
+            dict(ko="눈을 뜬 순간 피어나, all eyes on me",
+                 rom="Nuneul tteun sungan pieona, all eyes on me",
+                 en="Blooming the moment I open my eyes, all eyes on me"),
+        ]
+        original = ImageDraw.ImageDraw.text
+
+        def band_bounds(frame):
+            x, _, _, _ = [round(value * dimension) for value, dimension in
+                          zip(config["rect"], (*background.size, *background.size))]
+            panel_padding = round(background.height * config["panel_padding_ratio"])
+            sample_x = max(0, x - panel_padding + 2)
+            waiting_frame = video.lyric_frame(background, cues, 1, config, font, config["rect"], waiting=True)
+            ys = [py for py in range(background.height)
+                  if frame.getpixel((sample_x, py)) != waiting_frame.getpixel((sample_x, py))]
+            return min(ys), max(ys)
+
+        def text_boxes(index, selected_config=config):
+            boxes = []
+
+            def track(drawer, position, text, **options):
+                boxes.append((text, drawer.textbbox(position, text, font=options["font"], anchor=options["anchor"])))
+                return original(drawer, position, text, **options)
+
+            with patch.object(ImageDraw.ImageDraw, "text", new=track):
+                frame = video.lyric_frame(background, cues, index, selected_config, font, selected_config["rect"])
+            return frame, boxes
+
+        frame_1line, boxes_1line = text_boxes(1)
+        frame_3line, boxes_3line = text_boxes(2)
+        band_1line = band_bounds(frame_1line)
+        band_3line = band_bounds(frame_3line)
+        # 1줄 가사와 3줄 가사가 번갈아 나와도 강조 띠 높이와 위치가 일정하게 유지돼요.
+        self.assertEqual(band_1line, band_3line)
+        # 1줄 가사는 강조 띠의 세로 가운데에 위치해 위·아래 여백이 균등해요.
+        active_box = dict(boxes_1line)["You know you're in trouble, ooh-hoo-hoo-hoo"]
+        band_center = (band_1line[0] + band_1line[1]) / 2
+        text_center = (active_box[1] + active_box[3]) / 2
+        self.assertLess(abs(band_center - text_center), 6)
+
+        # context_cue_gap_ratio를 줄이면 묶음 사이 간격이 좁아져요.
+        tight_config = dict(config, context_cue_gap_ratio=0.5)
+        _, tight_boxes = text_boxes(1, tight_config)
+        default_top_gap = dict(boxes_1line)["You know you're in trouble, ooh-hoo-hoo-hoo"][1] - dict(boxes_1line)["Mano a mano, I see you in slow-mo"][3]
+        tight_top_gap = dict(tight_boxes)["You know you're in trouble, ooh-hoo-hoo-hoo"][1] - dict(tight_boxes)["Mano a mano, I see you in slow-mo"][3]
+        self.assertLess(tight_top_gap, default_top_gap)
+
+        # 가사 패널은 오른쪽 약 60% 영역(40% 지점부터)을 사용해요.
+        x, _, width, _ = config["rect"]
+        panel_left_ratio = x - config["panel_padding_ratio"] * (1080 / 1920)
+        panel_right_ratio = x + width + config["panel_padding_ratio"] * (1080 / 1920)
+        self.assertAlmostEqual(panel_left_ratio, 0.40, delta=0.01)
+        self.assertLess(panel_right_ratio, 1.0)
+        self.assertAlmostEqual(panel_right_ratio - panel_left_ratio, 0.583, delta=0.02)
 
 
 if __name__ == "__main__":
