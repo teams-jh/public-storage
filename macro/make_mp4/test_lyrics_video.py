@@ -411,7 +411,8 @@ class LyricsTests(unittest.TestCase):
         calls = []
 
         def record_text(draw, position, text, **kwargs):
-            calls.append((position[1], text, kwargs["font"].path))
+            if draw.im.mode == "RGBA":
+                calls.append((position[1], text, kwargs["font"].path))
             return original_text(draw, position, text, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory:
@@ -1155,6 +1156,86 @@ class LyricsTests(unittest.TestCase):
         self.assertAlmostEqual(panel_left_ratio, 0.40, delta=0.01)
         self.assertLess(panel_right_ratio, 1.0)
         self.assertAlmostEqual(panel_right_ratio - panel_left_ratio, 0.583, delta=0.02)
+
+    def test_split_intro_frame_draws_title_and_subtitle_in_right_60_percent(self):
+        for profile in ("k_pop", "eng_pop"):
+            config = video.settings(profile)
+            font_path = video.find_font(config, None)
+            self.assertEqual(config["title_subtitle_text"], "HAN/ROM/ENG Lyrics")
+            self.assertEqual(config["title_area_left_ratio"], 0.4)
+            self.assertEqual(config["title_area_right_ratio"], 1.0)
+
+            for bg_name, bg_color, expect_dark in (
+                ("light", (244, 244, 242), False),
+                ("dark", (42, 32, 24), True),
+            ):
+                with self.subTest(profile=profile, bg=bg_name):
+                    background = Image.new("RGB", (1920, 1080), bg_color)
+                    frame_a = video.render_split_intro_frame(background, "LIKE THAT", font_path, config, seed=1)
+                    frame_b = video.render_split_intro_frame(background, "LIKE THAT", font_path, config, seed=99)
+                    self.assertEqual(frame_a.size, (1920, 1080))
+                    # 왼쪽 40% 영역은 원본 그대로 유지돼요.
+                    split_x = round(1920 * config["title_area_left_ratio"])
+                    self.assertIsNone(
+                        ImageChops.difference(
+                            background.crop((0, 0, split_x, 1080)),
+                            frame_a.crop((0, 0, split_x, 1080)),
+                        ).getbbox()
+                    )
+                    # 오른쪽 60% 영역에는 시드별로 다른 스타일의 제목과 부제가 그려져요.
+                    right_a = frame_a.crop((split_x, 0, 1920, 1080))
+                    right_b = frame_b.crop((split_x, 0, 1920, 1080))
+                    self.assertIsNotNone(ImageChops.difference(background.crop((split_x, 0, 1920, 1080)), right_a).getbbox())
+                    self.assertNotEqual(right_a.tobytes(), right_b.tobytes())
+
+                    style = video.choose_title_style("LIKE THAT", config, font_path, seed=1, dark_bg=expect_dark)
+                    self.assertEqual(style["dark_bg"], expect_dark)
+                    if expect_dark:
+                        self.assertGreater(video.relative_luminance(style["color_a"]), 0.6)
+                    else:
+                        self.assertLess(video.relative_luminance(style["color_a"]), 0.3)
+
+    def test_render_track_frames_uses_intro_when_song_title_given(self):
+        config = video.settings("k_pop")
+        font_path = video.find_font(config, None)
+        background = Image.new("RGB", (1920, 1080), "#f4f4f2")
+        cases = [
+            (
+                "late_start",
+                [dict(start=3.0, end=4.0, ko="안녕", en="Hello")],
+                Decimal(6),
+                [("intro.png", Decimal(3)), ("cue_0.png", Decimal(3))],
+            ),
+            (
+                "immediate_start",
+                [dict(start=0.0, end=2.0, ko="안녕", en="Hello"), dict(start=2.0, end=4.0, ko="다음", en="Next")],
+                Decimal(6),
+                [("intro.png", Decimal("0.5")), ("cue_0.png", Decimal("1.5")), ("cue_1.png", Decimal(4))],
+            ),
+            (
+                "short_first_cue_under_min_intro",
+                [dict(start=0.0, end=0.3, ko="야", en="Hey"), dict(start=0.3, end=1.0, ko="안녕", en="Hello")],
+                Decimal(3),
+                [("intro.png", Decimal("0.5")), ("cue_1.png", Decimal("2.5"))],
+            ),
+        ]
+        for label, cues, duration, expected in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                timeline = video.render_track_frames(
+                    background,
+                    cues,
+                    duration,
+                    config,
+                    config["rect"],
+                    font_path,
+                    work,
+                    song_title="Love Me Again",
+                    seed=12,
+                )
+                self.assertEqual([(path.name, length) for path, length in timeline], expected)
+                self.assertEqual(sum(length for _, length in timeline), duration)
+                self.assertTrue((work / "intro.png").is_file())
 
 
 if __name__ == "__main__":

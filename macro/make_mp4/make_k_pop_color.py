@@ -12,15 +12,27 @@ import sys
 import tempfile
 
 from lyrics_video import (
+    boxes_overlap,
+    choose_title_style,
     cue_display_languages,
     decode_wav,
     encode_timeline,
+    extract_song_title,
     find_font,
+    fit_single_line_font,
+    folder_title_fonts,
+    layout_intro_title_layers,
+    mix_rgb,
     normalized_lyric_text,
     normalize_track,
     read_lyrics_data,
+    relative_luminance,
+    render_gradient_title_layer,
+    render_tracked_subtitle_layer,
     repeat_video,
+    resolve_font_candidate,
     settings,
+    song_color_seed,
     validate_cues,
 )
 from make_mp4 import find_ffmpeg, global_number
@@ -146,6 +158,8 @@ def split_member_name(member_name):
     """'한글 - 영어' 형식의 멤버 이름을 (한글, 영어)로 나눠요."""
     parts = re.split(r"\s*-\s*", member_name.strip(), maxsplit=1)
     if len(parts) == 2 and parts[0] and parts[1]:
+        if parts[0].casefold() == parts[1].casefold():
+            return parts[0], ""
         return parts[0], parts[1]
     return member_name.strip(), ""
 
@@ -170,16 +184,6 @@ def find_member_image(images_folder, member_name, config):
     raise FileNotFoundError(f"멤버 사진을 찾을 수 없어요: {images_folder / (member_name + extensions[0])}")
 
 
-def relative_luminance(rgb):
-    """흰 배경 대비 가독성과 검은색 구분을 판단하는 상대 휘도를 계산해요."""
-    def linear(channel):
-        normalized = channel / 255.0
-        return normalized / 12.92 if normalized <= 0.03928 else ((normalized + 0.055) / 1.055) ** 2.4
-
-    r, g, b = rgb
-    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-
-
 def hsv_color_with_luminance(hue_degrees, saturation, target_luminance):
     """색상과 채도를 유지하면서 목표 휘도에 가장 가까운 선명한 RGB 색을 만들어요."""
     hue = (hue_degrees % 360.0) / 360.0
@@ -199,13 +203,6 @@ def hsv_color_with_luminance(hue_degrees, saturation, target_luminance):
         else:
             high = mid
     return best_rgb
-
-
-def song_color_seed(song_key, explicit_seed=None):
-    """곡별 고유 문자열로 재현 가능한 랜덤 시드를 만들어요."""
-    if explicit_seed is not None:
-        return int(explicit_seed)
-    return int.from_bytes(hashlib.sha256(song_key.encode("utf-8")).digest()[:8], "big")
 
 
 def assign_member_colors(members, config, seed):
@@ -236,12 +233,6 @@ def assign_member_colors(members, config, seed):
 
 def rgb_to_hex(rgb):
     return "#{:02X}{:02X}{:02X}".format(*rgb)
-
-
-def mix_rgb(base_rgb, target_rgb, ratio):
-    """두 RGB 색상을 ratio(0~1) 비율로 섞어요."""
-    clamped = max(0.0, min(1.0, float(ratio)))
-    return tuple(round(a * (1.0 - clamped) + b * clamped) for a, b in zip(base_rgb, target_rgb))
 
 
 def scale_rgb(base_rgb, factor):
@@ -493,17 +484,6 @@ def apply_bottom_vignette(image, height_ratio, max_opacity):
     return Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
 
 
-def fit_single_line_font(text, font_path, max_size, min_size, max_width):
-    """텍스트가 지정 너비 안에 들어가도록 폰트 크기를 맞춰요."""
-    from PIL import ImageFont
-
-    for size in range(max_size, min_size - 1, -1):
-        font = ImageFont.truetype(font_path, size)
-        if font.getlength(text) <= max_width:
-            return font
-    return ImageFont.truetype(font_path, min_size)
-
-
 def draw_member_name(card, member_name, member_color, font_path, config):
     """멤버 사진 하단에 한글 이름과 그 아래 영어 이름을 멤버 색상 외곽선으로 적어요."""
     from PIL import ImageColor, ImageDraw
@@ -573,51 +553,59 @@ class MemberCardSet:
     intro: object
 
 
-def extract_song_title(stem):
-    """파일명에서 앞의 번호나 '[앨범명]' 표시를 떼고 노래 제목만 꺼내요."""
-    cleaned = stem.strip()
-    cleaned = re.sub(r"^\d+\.\s*", "", cleaned)
-    cleaned = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", cleaned).strip()
-    return cleaned or stem.strip()
+def extract_album_name(stem):
+    """파일명 앞의 '[앨범명]'에서 앨범 이름을 꺼내요. 없으면 None을 돌려줘요."""
+    cleaned = re.sub(r"^\d+\.\s*", "", stem.strip())
+    match = re.match(r"^\[([^\]]+)\]", cleaned)
+    if not match:
+        return None
+    album = match.group(1).strip()
+    return album or None
 
 
-def resolve_font_candidate(candidate):
-    """상대 경로는 make_mp4 폴더 기준으로 풀고 존재하는 폰트 경로만 돌려줘요."""
-    path = Path(candidate)
-    if not path.is_absolute():
-        path = Path(__file__).resolve().parent / path
-    return str(path.resolve()) if path.is_file() else None
+def resolve_album_images_folder(images_root, mp3):
+    """음원 파일명의 '[앨범명]'과 일치하는 images/<앨범명> 폴더를 찾아요."""
+    album_name = extract_album_name(mp3.stem)
+    if album_name is None:
+        raise ValueError(f"{mp3.name}: 파일명 앞에 [앨범명]이 없어요.")
+    if not images_root.is_dir():
+        raise FileNotFoundError(f"멤버 사진 폴더를 찾을 수 없어요: {images_root}")
+    direct = images_root / album_name
+    if direct.is_dir():
+        return direct
+    target = album_name.casefold()
+    for entry in sorted(images_root.iterdir(), key=lambda item: (item.name.casefold(), item.name)):
+        if entry.is_dir() and entry.name.casefold() == target:
+            return entry
+    raise FileNotFoundError(f"{mp3.name}: 앨범 사진 폴더가 없어요 ({album_name} → {direct})")
 
 
-def choose_title_style(title, config, fallback_font_path, seed):
-    """곡별 랜덤 시드로 과하지 않고 세련된 인트로 제목 글꼴과 2색 그라데이션을 골라요."""
-    from PIL import ImageColor
+def preflight_validate_tracks(tracks, images_root, config):
+    """영상을 만들기 전에 모든 곡의 앨범 폴더와 멤버 사진이 준비되어 있는지 먼저 확인해요."""
+    if not images_root.is_dir():
+        raise FileNotFoundError(f"멤버 사진 폴더를 찾을 수 없어요: {images_root}")
 
-    rng = random.Random(seed ^ 0x5A3C9E17)
-    has_non_ascii = any(ord(ch) > 127 for ch in title)
-    raw_candidates = (
-        config["title_korean_font_candidates"]
-        if has_non_ascii
-        else config["title_latin_font_candidates"]
-    )
-    available = [resolved for item in raw_candidates if (resolved := resolve_font_candidate(item))]
-    title_font_path = rng.choice(available) if available else fallback_font_path
+    resolved = []
+    errors = []
+    for mp3, lyrics_path in tracks:
+        try:
+            album_folder = resolve_album_images_folder(images_root, mp3)
+            data = read_lyrics_data(lyrics_path)
+            cues = data.get("cues") or []
+            members = collect_song_members(data, cues, config)
+            for member in members:
+                find_member_image(album_folder, member, config)
+            resolved.append((mp3, lyrics_path, album_folder))
+        except Exception as exc:
+            errors.append(f"- {exc}")
 
-    subtitle_font_path = next(
-        (resolved for item in config["title_subtitle_font_candidates"] if (resolved := resolve_font_candidate(item))),
-        fallback_font_path,
-    )
-    palette_hex = rng.choice(config["title_gradient_palettes"])
-    color_a = ImageColor.getrgb(palette_hex[0])
-    color_b = ImageColor.getrgb(palette_hex[1])
-    direction = rng.choice(("horizontal", "diagonal", "vertical", "center_glow"))
-    return {
-        "title_font_path": title_font_path,
-        "subtitle_font_path": subtitle_font_path,
-        "color_a": color_a,
-        "color_b": color_b,
-        "direction": direction,
-    }
+    if errors:
+        detail = "\n".join(errors)
+        raise ValueError(
+            "앨범 이름 또는 멤버 사진 확인에 실패해서 실행을 멈췄어요. 아래 항목을 확인해 주세요:\n"
+            f"{detail}"
+        )
+    return resolved
 
 
 def draw_two_tone_divider_bar(canvas, top, bottom, color_a, color_b, config):
@@ -642,137 +630,9 @@ def draw_two_tone_divider_bar(canvas, top, bottom, color_a, color_b, config):
     canvas.paste(Image.fromarray(np.clip(bar, 0.0, 255.0).astype(np.uint8), mode="RGB"), (0, top))
 
 
-def render_gradient_title_layer(text, font, color_a, color_b, direction, config):
-    """노래 제목 글자에 부드러운 2색 그라데이션과 입체감 있는 3D 그림자를 입힌 RGBA 레이어를 만들어요."""
-    import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter
-
-    probe = ImageDraw.Draw(Image.new("L", (1, 1), 0))
-    left, top, right, bottom = probe.textbbox((0, 0), text, font=font)
-    text_w = max(1, right - left)
-    text_h = max(1, bottom - top)
-
-    extrude_depth = max(0, int(config["title_extrude_depth_px"]))
-    shadow_offset = int(config["title_shadow_offset_px"])
-    shadow_blur = int(config["title_shadow_blur_px"])
-    shadow_opacity = float(config["title_shadow_opacity"])
-    pad = shadow_blur * 2 + shadow_offset + extrude_depth + 4
-
-    layer_w = text_w + pad * 2
-    layer_h = text_h + pad * 2
-    draw_x = pad - left
-    draw_y = pad - top
-
-    mask = Image.new("L", (layer_w, layer_h), 0)
-    ImageDraw.Draw(mask).text((draw_x, draw_y), text, font=font, fill=255)
-
-    xs = np.linspace(0.0, 1.0, text_w, dtype=np.float32)[None, :]
-    ys = np.linspace(0.0, 1.0, text_h, dtype=np.float32)[:, None]
-    if direction == "vertical":
-        t = np.broadcast_to(ys, (text_h, text_w))
-    elif direction == "diagonal":
-        t = xs * 0.65 + ys * 0.35
-    elif direction == "center_glow":
-        t = np.broadcast_to(np.exp(-((xs - 0.5) / 0.28) ** 2), (text_h, text_w))
-    else:
-        t = np.broadcast_to(xs, (text_h, text_w))
-
-    ca = np.array(color_a, dtype=np.float32)[None, None, :]
-    cb = np.array(color_b, dtype=np.float32)[None, None, :]
-    grad_rgb = np.clip(ca * (1.0 - t[:, :, None]) + cb * t[:, :, None], 0.0, 255.0).astype(np.uint8)
-    grad_img = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
-    grad_img.paste(Image.fromarray(grad_rgb, mode="RGB"), (pad, pad))
-    grad_img.putalpha(mask)
-
-    result = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
-    if shadow_opacity > 0:
-        shadow_mask = Image.new("L", (layer_w, layer_h), 0)
-        shadow_mask.paste(mask, (round(shadow_offset * 0.55), shadow_offset))
-        if shadow_blur > 0:
-            shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=shadow_blur))
-        shadow_alpha = shadow_mask.point(lambda value: round(value * shadow_opacity))
-        shadow_color = mix_rgb(color_a, (0, 0, 0), 0.65)
-        shadow_img = Image.new("RGBA", (layer_w, layer_h), (*shadow_color, 255))
-        shadow_img.putalpha(shadow_alpha)
-        result = Image.alpha_composite(result, shadow_img)
-
-    if extrude_depth > 0:
-        extrude_color = mix_rgb(color_a, (0, 0, 0), 0.48)
-        for step in range(extrude_depth, 0, -1):
-            step_alpha = round(255 * (0.42 + 0.38 * (1.0 - (step - 1) / max(1, extrude_depth))))
-            step_mask = Image.new("L", (layer_w, layer_h), 0)
-            step_mask.paste(mask, (round(step * 0.5), step))
-            step_layer = Image.new("RGBA", (layer_w, layer_h), (*extrude_color, 255))
-            step_layer.putalpha(step_mask.point(lambda value, a=step_alpha: round(value * a / 255.0)))
-            result = Image.alpha_composite(result, step_layer)
-
-    result = Image.alpha_composite(result, grad_img)
-    return result, pad, text_w, text_h
-
-
-def render_tracked_subtitle_layer(text, font, fill_rgb, tracking_px, config):
-    """자간을 맞춘 부제(COLOR CODED LYRICS)에 입체감 있는 그림자를 입힌 RGBA 레이어를 만들어요."""
-    from PIL import Image, ImageDraw, ImageFilter
-
-    probe = ImageDraw.Draw(Image.new("L", (1, 1), 0))
-    if not text:
-        return Image.new("RGBA", (1, 1), (0, 0, 0, 0)), 0, 1, 1
-
-    glyph_boxes = [probe.textbbox((0, 0), ch, font=font, anchor="lt") for ch in text]
-    widths = [font.getlength(ch) for ch in text]
-    total_w = max(1, round(sum(widths) + tracking_px * max(0, len(text) - 1)))
-    min_top = min(box[1] for box in glyph_boxes)
-    max_bottom = max(box[3] for box in glyph_boxes)
-    text_h = max(1, max_bottom - min_top)
-
-    extrude_depth = max(0, int(config["subtitle_extrude_depth_px"]))
-    shadow_offset = int(config["subtitle_shadow_offset_px"])
-    shadow_blur = int(config["subtitle_shadow_blur_px"])
-    shadow_opacity = float(config["subtitle_shadow_opacity"])
-    pad = shadow_blur * 2 + shadow_offset + extrude_depth + 4
-
-    layer_w = total_w + pad * 2
-    layer_h = text_h + pad * 2
-
-    mask = Image.new("L", (layer_w, layer_h), 0)
-    mask_draw = ImageDraw.Draw(mask)
-    cursor_x = float(pad)
-    draw_y = pad - min_top
-    for ch, ch_w in zip(text, widths):
-        mask_draw.text((cursor_x, draw_y), ch, font=font, anchor="lt", fill=255)
-        cursor_x += ch_w + tracking_px
-
-    result = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
-    if shadow_opacity > 0:
-        shadow_mask = Image.new("L", (layer_w, layer_h), 0)
-        shadow_mask.paste(mask, (round(shadow_offset * 0.55), shadow_offset))
-        if shadow_blur > 0:
-            shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=shadow_blur))
-        shadow_alpha = shadow_mask.point(lambda value: round(value * shadow_opacity))
-        shadow_color = mix_rgb(fill_rgb, (0, 0, 0), 0.65)
-        shadow_img = Image.new("RGBA", (layer_w, layer_h), (*shadow_color, 255))
-        shadow_img.putalpha(shadow_alpha)
-        result = Image.alpha_composite(result, shadow_img)
-
-    if extrude_depth > 0:
-        extrude_color = mix_rgb(fill_rgb, (0, 0, 0), 0.45)
-        for step in range(extrude_depth, 0, -1):
-            step_alpha = round(255 * (0.38 + 0.35 * (1.0 - (step - 1) / max(1, extrude_depth))))
-            step_mask = Image.new("L", (layer_w, layer_h), 0)
-            step_mask.paste(mask, (round(step * 0.5), step))
-            step_layer = Image.new("RGBA", (layer_w, layer_h), (*extrude_color, 255))
-            step_layer.putalpha(step_mask.point(lambda value, a=step_alpha: round(value * a / 255.0)))
-            result = Image.alpha_composite(result, step_layer)
-
-    fg = Image.new("RGBA", (layer_w, layer_h), (*fill_rgb, 255))
-    fg.putalpha(mask)
-    result = Image.alpha_composite(result, fg)
-    return result, pad, total_w, text_h
-
-
 def render_intro_frame(slots, cards, title, font_path, config, *, seed=0, sign_overlay=None):
     """최초 가사 시작 전 노래 제목과 COLOR CODED LYRICS를 보여 주는 인트로 프레임을 그려요."""
-    from PIL import Image, ImageColor, ImageDraw, ImageFont
+    from PIL import Image, ImageColor, ImageDraw
 
     width = config["width"]
     height = config["height"]
@@ -807,53 +667,38 @@ def render_intro_frame(slots, cards, title, font_path, config, *, seed=0, sign_o
     )
     draw_two_tone_divider_bar(canvas, photo_h, top_half_y, color_a, color_b, config)
 
-    pad_x = round(width * config["title_padding_x_ratio"])
-    max_title_w = width - pad_x * 2
-    max_title_size = max(24, round(height * config["title_max_font_ratio"]))
-    min_title_size = max(16, round(height * config["title_min_font_ratio"]))
-    title_font = fit_single_line_font(title, style["title_font_path"], max_title_size, min_title_size, max_title_w)
-
-    subtitle = config["title_subtitle_text"]
-    subtitle_size = max(18, round(height * config["title_subtitle_font_ratio"]))
-    subtitle_font = ImageFont.truetype(style["subtitle_font_path"], subtitle_size)
-    tracking_px = round(subtitle_size * config["title_subtitle_tracking_ratio"])
-
-    title_layer, pad, text_w, text_h = render_gradient_title_layer(
-        title,
-        title_font,
-        color_a,
-        color_b,
-        style["direction"],
-        config,
-    )
-    sub_layer, sub_pad, sub_w, sub_h = render_tracked_subtitle_layer(
-        subtitle,
-        subtitle_font,
-        color_a,
-        tracking_px,
-        config,
-    )
-    gap = int(config["title_subtitle_gap_px"])
-
-    area_top = top_half_y + config["lyric_padding_top_px"]
-    area_bottom = height - config["lyric_padding_bottom_px"]
-    block_h = text_h + gap + sub_h
-    block_top = area_top + (area_bottom - area_top - block_h) / 2.0
-
-    title_x = round(width / 2.0 - text_w / 2.0) - pad
-    title_y = round(block_top) - pad
-    sub_x = round(width / 2.0 - sub_w / 2.0) - sub_pad
-    sub_y = round(block_top + text_h + gap) - sub_pad
-
-    canvas_rgba = canvas.convert("RGBA")
-    canvas_rgba.alpha_composite(title_layer, (title_x, title_y))
-    canvas_rgba.alpha_composite(sub_layer, (sub_x, sub_y))
-    canvas = canvas_rgba.convert("RGB")
-
+    sign_box = None
+    sign_pos = None
     if sign_overlay is not None:
         sign_x = max(0, width - sign_overlay.width - config["sign_margin_right_px"])
         sign_y = max(0, height - sign_overlay.height - config["sign_margin_bottom_px"])
-        canvas.paste(sign_overlay, (sign_x, sign_y), sign_overlay)
+        sign_pos = (sign_x, sign_y)
+        safe_margin = int(config["title_sign_safe_margin_px"])
+        sign_box = (
+            max(0, sign_x - safe_margin),
+            max(0, sign_y - safe_margin),
+            width,
+            height,
+        )
+
+    title_layer, title_pos, sub_layer, sub_pos, *_ = layout_intro_title_layers(
+        title,
+        config["title_subtitle_text"],
+        style,
+        config,
+        width,
+        height,
+        top_half_y,
+        sign_box,
+    )
+
+    canvas_rgba = canvas.convert("RGBA")
+    canvas_rgba.alpha_composite(title_layer, title_pos)
+    canvas_rgba.alpha_composite(sub_layer, sub_pos)
+    canvas = canvas_rgba.convert("RGB")
+
+    if sign_overlay is not None and sign_pos is not None:
+        canvas.paste(sign_overlay, sign_pos, sign_overlay)
 
     return canvas
 
@@ -1201,30 +1046,36 @@ def render_color_track_frames(
     threshold = Decimal(str(config["idle_gap_threshold_seconds"]))
     timeline = []
     first_start = Decimal(str(cues[0]["start"]))
-    if first_start > 0:
-        timeline.append((intro_path, first_start))
+    min_intro = Decimal(str(config.get("title_min_duration_seconds", 0))) if song_title else Decimal(0)
+    intro_end = min(duration, max(first_start, min_intro))
+    if intro_end > 0:
+        timeline.append((intro_path, intro_end))
 
     for index, cue in enumerate(cues):
         start = Decimal(str(cue["start"]))
         end = Decimal(str(cue["end"]))
         next_start = Decimal(str(cues[index + 1]["start"])) if index + 1 < len(cues) else duration
-        cue_path = work / f"cue_{index}.png"
-        render_color_frame(
-            slots,
-            cards,
-            member_colors,
-            cue,
-            font_path,
-            config,
-            cue_index=index + 1,
-            sign_overlay=sign_overlay,
-        ).save(cue_path)
         gap = next_start - end
-        if gap >= threshold and gap > 0:
-            timeline.append((cue_path, end - start))
-            timeline.append((idle_path, gap))
-        else:
-            timeline.append((cue_path, next_start - start))
+        has_idle_gap = gap >= threshold and gap > 0
+        cue_end = end if has_idle_gap else next_start
+        cue_start = max(start, intro_end)
+        if cue_end > cue_start:
+            cue_path = work / f"cue_{index}.png"
+            render_color_frame(
+                slots,
+                cards,
+                member_colors,
+                cue,
+                font_path,
+                config,
+                cue_index=index + 1,
+                sign_overlay=sign_overlay,
+            ).save(cue_path)
+            timeline.append((cue_path, cue_end - cue_start))
+        if has_idle_gap:
+            idle_start = max(end, intro_end)
+            if next_start > idle_start:
+                timeline.append((idle_path, next_start - idle_start))
 
     return timeline
 
@@ -1273,6 +1124,11 @@ def render_color_video(ffmpeg, mp3, lyrics_path, images_folder, output, args, co
             global_number("MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP"),
         )
         song_title = extract_song_title(mp3.stem)
+        title_style = choose_title_style(song_title, config, font_path, seed)
+        print(
+            f"인트로 제목: {song_title} (폰트: {Path(title_style['title_font_path']).stem})",
+            flush=True,
+        )
         timeline = render_color_track_frames(
             slots,
             cards,
@@ -1326,6 +1182,7 @@ def create_color_outputs(ffmpeg, mp3, lyrics_path, images_folder, result, args, 
         for path in pending:
             kind = "한 곡 16:9 컬러 코디드" if path == single else f"1시간 반복 ({config['repeat_duration_seconds']}초 초과)"
             print(f"{mp3.name} + {lyrics_path.name} → {path} / {kind}", flush=True)
+            print(f"  앨범 사진: {images_folder.name}", flush=True)
             print(f"  멤버 색상: {color_summary}", flush=True)
         return
 
@@ -1404,15 +1261,17 @@ def main():
         print(f"가사 JSON과 짝이 맞는 MP3 파일이 없어요: {folder}")
         return 0
 
+    validated_tracks = preflight_validate_tracks(tracks, images_folder, config)
+
     font_path = find_font(config, args.font)
     ffmpeg = None if args.dry_run else find_ffmpeg()
     if not args.dry_run:
         result.mkdir(parents=True, exist_ok=True)
 
     failed = False
-    for mp3, lyrics_path in tracks:
+    for mp3, lyrics_path, album_images_folder in validated_tracks:
         try:
-            create_color_outputs(ffmpeg, mp3, lyrics_path, images_folder, result, args, config, font_path)
+            create_color_outputs(ffmpeg, mp3, lyrics_path, album_images_folder, result, args, config, font_path)
         except Exception as exc:
             failed = True
             print(f"만들지 못했어요: {mp3.name}\n{exc}", file=sys.stderr)

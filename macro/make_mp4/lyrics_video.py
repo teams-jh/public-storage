@@ -9,6 +9,7 @@ import importlib.util
 import json
 import math
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -669,24 +670,467 @@ def create_json_only(ffmpeg, mp3, args, config, wav_options=()):
     print(f"가사 JSON을 만들었어요: {path.name}", flush=True)
 
 
-def render_track_frames(background, cues, duration, config, rect, font_path, work, *, source_font_path=None):
-    """첫 가사는 미리 대기시키고, 시작 후에는 다음 가사 시작까지 강조해요."""
+def relative_luminance(rgb):
+    """배경 대비 가독성과 색상 구분을 판단하는 상대 휘도를 계산해요."""
+    def linear(channel):
+        normalized = channel / 255.0
+        return normalized / 12.92 if normalized <= 0.03928 else ((normalized + 0.055) / 1.055) ** 2.4
+
+    r, g, b = rgb
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+
+
+def mix_rgb(base_rgb, target_rgb, ratio):
+    """두 RGB 색상을 ratio(0~1) 비율로 섞어요."""
+    clamped = max(0.0, min(1.0, float(ratio)))
+    return tuple(round(a * (1.0 - clamped) + b * clamped) for a, b in zip(base_rgb, target_rgb))
+
+
+def fit_single_line_font(text, font_path, max_size, min_size, max_width):
+    """텍스트가 지정 너비 안에 들어가도록 폰트 크기를 맞춰요."""
+    from PIL import ImageFont
+
+    for size in range(max_size, min_size - 1, -1):
+        font = ImageFont.truetype(font_path, size)
+        if font.getlength(text) <= max_width:
+            return font
+    return ImageFont.truetype(font_path, min_size)
+
+
+def song_color_seed(song_key, explicit_seed=None):
+    """곡별 고유 문자열로 재현 가능한 랜덤 시드를 만들어요."""
+    if explicit_seed is not None:
+        return int(explicit_seed)
+    return int.from_bytes(hashlib.sha256(song_key.encode("utf-8")).digest()[:8], "big")
+
+
+def extract_song_title(stem):
+    """파일명에서 앞의 번호나 '[앨범명]' 표시를 떼고 노래 제목만 꺼내요."""
+    cleaned = stem.strip()
+    cleaned = re.sub(r"^\d+\.\s*", "", cleaned)
+    cleaned = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", cleaned).strip()
+    return cleaned or stem.strip()
+
+
+def resolve_font_candidate(candidate):
+    """상대 경로는 make_mp4 폴더 기준으로 풀고 존재하는 폰트 경로만 돌려줘요."""
+    path = Path(candidate)
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parent / path
+    return str(path.resolve()) if path.is_file() else None
+
+
+def folder_title_fonts(relative_folder):
+    """전용 제목 폰트 폴더에서 사용할 수 있는 .ttf/.otf 파일 목록을 이름순으로 찾아요."""
+    if not relative_folder:
+        return []
+    folder = Path(relative_folder)
+    if not folder.is_absolute():
+        folder = Path(__file__).resolve().parent / folder
+    if not folder.is_dir():
+        return []
+    return [
+        str(path.resolve())
+        for path in sorted(folder.iterdir(), key=lambda item: (item.name.casefold(), item.name))
+        if path.is_file() and path.suffix.lower() in (".ttf", ".otf")
+    ]
+
+
+def choose_title_style(title, config, fallback_font_path, seed, *, dark_bg=False):
+    """곡별 랜덤 시드로 과하지 않고 세련된 인트로 제목 글꼴과 2색 그라데이션을 골라요."""
+    from PIL import ImageColor
+
+    rng = random.Random(seed ^ 0x5A3C9E17)
+    has_non_ascii = any(ord(ch) > 127 for ch in title)
+    folder_key = "title_korean_fonts_folder" if has_non_ascii else "title_latin_fonts_folder"
+    available = folder_title_fonts(config.get(folder_key))
+    if not available:
+        raw_candidates = (
+            config["title_korean_font_candidates"]
+            if has_non_ascii
+            else config["title_latin_font_candidates"]
+        )
+        available = [resolved for item in raw_candidates if (resolved := resolve_font_candidate(item))]
+    title_font_path = rng.choice(available) if available else fallback_font_path
+
+    subtitle_font_path = next(
+        (resolved for item in config["title_subtitle_font_candidates"] if (resolved := resolve_font_candidate(item))),
+        fallback_font_path,
+    )
+    if dark_bg and config.get("title_dark_bg_gradient_palettes"):
+        palette_hex = rng.choice(config["title_dark_bg_gradient_palettes"])
+        color_a = ImageColor.getrgb(palette_hex[0])
+        color_b = ImageColor.getrgb(palette_hex[1])
+    else:
+        palette_hex = rng.choice(config["title_gradient_palettes"])
+        color_a = ImageColor.getrgb(palette_hex[0])
+        color_b = ImageColor.getrgb(palette_hex[1])
+        if dark_bg:
+            color_a = mix_rgb(color_a, (255, 255, 255), 0.72)
+            color_b = mix_rgb(color_b, (255, 255, 255), 0.62)
+    direction = rng.choice(("horizontal", "diagonal", "vertical", "center_glow"))
+    return {
+        "title_font_path": title_font_path,
+        "subtitle_font_path": subtitle_font_path,
+        "color_a": color_a,
+        "color_b": color_b,
+        "direction": direction,
+        "dark_bg": dark_bg,
+    }
+
+
+def render_gradient_title_layer(text, font, color_a, color_b, direction, config, *, dark_bg=False):
+    """노래 제목 글자에 부드러운 2색 그라데이션과 입체감 있는 3D 그림자를 입힌 RGBA 레이어를 만들어요."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    probe = ImageDraw.Draw(Image.new("L", (1, 1), 0))
+    left, top, right, bottom = probe.textbbox((0, 0), text, font=font)
+    text_w = max(1, right - left)
+    text_h = max(1, bottom - top)
+
+    extrude_depth = max(0, int(config["title_extrude_depth_px"]))
+    shadow_offset = int(config["title_shadow_offset_px"])
+    shadow_blur = int(config["title_shadow_blur_px"])
+    shadow_opacity = float(config["title_shadow_opacity"])
+    pad = shadow_blur * 2 + shadow_offset + extrude_depth + 4
+
+    layer_w = text_w + pad * 2
+    layer_h = text_h + pad * 2
+    draw_x = pad - left
+    draw_y = pad - top
+
+    mask = Image.new("L", (layer_w, layer_h), 0)
+    ImageDraw.Draw(mask).text((draw_x, draw_y), text, font=font, fill=255)
+
+    xs = np.linspace(0.0, 1.0, text_w, dtype=np.float32)[None, :]
+    ys = np.linspace(0.0, 1.0, text_h, dtype=np.float32)[:, None]
+    if direction == "vertical":
+        t = np.broadcast_to(ys, (text_h, text_w))
+    elif direction == "diagonal":
+        t = xs * 0.65 + ys * 0.35
+    elif direction == "center_glow":
+        t = np.broadcast_to(np.exp(-((xs - 0.5) / 0.28) ** 2), (text_h, text_w))
+    else:
+        t = np.broadcast_to(xs, (text_h, text_w))
+
+    ca = np.array(color_a, dtype=np.float32)[None, None, :]
+    cb = np.array(color_b, dtype=np.float32)[None, None, :]
+    grad_rgb = np.clip(ca * (1.0 - t[:, :, None]) + cb * t[:, :, None], 0.0, 255.0).astype(np.uint8)
+    grad_img = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+    grad_img.paste(Image.fromarray(grad_rgb, mode="RGB"), (pad, pad))
+    grad_img.putalpha(mask)
+
+    result = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+    if shadow_opacity > 0:
+        shadow_mask = Image.new("L", (layer_w, layer_h), 0)
+        shadow_mask.paste(mask, (round(shadow_offset * 0.55), shadow_offset))
+        if shadow_blur > 0:
+            shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=shadow_blur))
+        effective_shadow_opacity = min(0.85, shadow_opacity * 1.6) if dark_bg else shadow_opacity
+        shadow_alpha = shadow_mask.point(lambda value: round(value * effective_shadow_opacity))
+        shadow_color = (0, 0, 0) if dark_bg else mix_rgb(color_a, (0, 0, 0), 0.65)
+        shadow_img = Image.new("RGBA", (layer_w, layer_h), (*shadow_color, 255))
+        shadow_img.putalpha(shadow_alpha)
+        result = Image.alpha_composite(result, shadow_img)
+
+    if extrude_depth > 0:
+        extrude_color = mix_rgb(color_b, (0, 0, 0), 0.78) if dark_bg else mix_rgb(color_a, (0, 0, 0), 0.48)
+        for step in range(extrude_depth, 0, -1):
+            step_alpha = round(255 * (0.42 + 0.38 * (1.0 - (step - 1) / max(1, extrude_depth))))
+            step_mask = Image.new("L", (layer_w, layer_h), 0)
+            step_mask.paste(mask, (round(step * 0.5), step))
+            step_layer = Image.new("RGBA", (layer_w, layer_h), (*extrude_color, 255))
+            step_layer.putalpha(step_mask.point(lambda value, a=step_alpha: round(value * a / 255.0)))
+            result = Image.alpha_composite(result, step_layer)
+
+    result = Image.alpha_composite(result, grad_img)
+    return result, pad, text_w, text_h
+
+
+def render_tracked_subtitle_layer(text, font, fill_rgb, tracking_px, config, *, dark_bg=False):
+    """자간을 맞춘 부제에 입체감 있는 그림자를 입힌 RGBA 레이어를 만들어요."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    probe = ImageDraw.Draw(Image.new("L", (1, 1), 0))
+    if not text:
+        return Image.new("RGBA", (1, 1), (0, 0, 0, 0)), 0, 1, 1
+
+    glyph_boxes = [probe.textbbox((0, 0), ch, font=font, anchor="la") for ch in text]
+    widths = [font.getlength(ch) for ch in text]
+    total_w = max(1, round(sum(widths) + tracking_px * max(0, len(text) - 1)))
+    min_top = min(box[1] for box in glyph_boxes)
+    max_bottom = max(box[3] for box in glyph_boxes)
+    text_h = max(1, max_bottom - min_top)
+
+    extrude_depth = max(0, int(config["subtitle_extrude_depth_px"]))
+    shadow_offset = int(config["subtitle_shadow_offset_px"])
+    shadow_blur = int(config["subtitle_shadow_blur_px"])
+    shadow_opacity = float(config["subtitle_shadow_opacity"])
+    pad = shadow_blur * 2 + shadow_offset + extrude_depth + 4
+
+    layer_w = total_w + pad * 2
+    layer_h = text_h + pad * 2
+
+    mask = Image.new("L", (layer_w, layer_h), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    cursor_x = float(pad)
+    draw_y = pad - min_top
+    for ch, ch_w in zip(text, widths):
+        mask_draw.text((cursor_x, draw_y), ch, font=font, anchor="la", fill=255)
+        cursor_x += ch_w + tracking_px
+
+    result = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+    if shadow_opacity > 0:
+        shadow_mask = Image.new("L", (layer_w, layer_h), 0)
+        shadow_mask.paste(mask, (round(shadow_offset * 0.55), shadow_offset))
+        if shadow_blur > 0:
+            shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=shadow_blur))
+        effective_shadow_opacity = min(0.85, shadow_opacity * 1.6) if dark_bg else shadow_opacity
+        shadow_alpha = shadow_mask.point(lambda value: round(value * effective_shadow_opacity))
+        shadow_color = (0, 0, 0) if dark_bg else mix_rgb(fill_rgb, (0, 0, 0), 0.65)
+        shadow_img = Image.new("RGBA", (layer_w, layer_h), (*shadow_color, 255))
+        shadow_img.putalpha(shadow_alpha)
+        result = Image.alpha_composite(result, shadow_img)
+
+    if extrude_depth > 0:
+        extrude_color = mix_rgb(fill_rgb, (0, 0, 0), 0.78) if dark_bg else mix_rgb(fill_rgb, (0, 0, 0), 0.45)
+        for step in range(extrude_depth, 0, -1):
+            step_alpha = round(255 * (0.38 + 0.35 * (1.0 - (step - 1) / max(1, extrude_depth))))
+            step_mask = Image.new("L", (layer_w, layer_h), 0)
+            step_mask.paste(mask, (round(step * 0.5), step))
+            step_layer = Image.new("RGBA", (layer_w, layer_h), (*extrude_color, 255))
+            step_layer.putalpha(step_mask.point(lambda value, a=step_alpha: round(value * a / 255.0)))
+            result = Image.alpha_composite(result, step_layer)
+
+    fg = Image.new("RGBA", (layer_w, layer_h), (*fill_rgb, 255))
+    fg.putalpha(mask)
+    result = Image.alpha_composite(result, fg)
+    return result, pad, total_w, text_h
+
+
+def boxes_overlap(box_a, box_b):
+    """두 사각형 (left, top, right, bottom)이 겹치는지 확인해요."""
+    return box_a[0] < box_b[2] and box_a[2] > box_b[0] and box_a[1] < box_b[3] and box_a[3] > box_b[1]
+
+
+def layout_intro_title_layers(
+    title,
+    subtitle,
+    style,
+    config,
+    width,
+    height,
+    top_half_y,
+    sign_box,
+    *,
+    area_left=0,
+    area_right=None,
+):
+    """지정 영역 안에서 제목과 부제를 최대한 크고 균형 있게 배치해요."""
+    from PIL import ImageFont
+
+    region_left = int(area_left)
+    region_right = int(width if area_right is None else area_right)
+    region_w = max(1, region_right - region_left)
+    center_x = region_left + region_w / 2.0
+
+    pad_x = round(region_w * config["title_padding_x_ratio"])
+    max_text_w = max(20, region_w - pad_x * 2)
+    min_title_size = max(10, round(height * config["title_min_font_ratio"]))
+    max_title_size = max(min_title_size, round(height * config["title_max_font_ratio"]))
+    base_sub_size = max(10, round(height * config["title_subtitle_font_ratio"]))
+    min_sub_size = min(18, max(8, round(height * 0.017)))
+    gap_base = int(config["title_subtitle_gap_px"])
+    dark_bg = bool(style.get("dark_bg", False))
+
+    area_top = top_half_y + int(config["title_area_top_padding_px"])
+    area_bottom = height - int(config["title_area_bottom_padding_px"])
+    max_area_h = max(40, area_bottom - area_top)
+
+    fitted_title_font = fit_single_line_font(title, style["title_font_path"], max_title_size, min_title_size, max_text_w)
+    start_title_size = fitted_title_font.size
+
+    def build_at_scale(scale):
+        title_size = max(min_title_size, round(start_title_size * scale))
+        sub_size = max(min_sub_size, round(base_sub_size * scale))
+        gap = max(8, round(gap_base * scale))
+        title_font = ImageFont.truetype(style["title_font_path"], title_size)
+        sub_font = ImageFont.truetype(style["subtitle_font_path"], sub_size)
+        tracking_px = round(sub_size * config["title_subtitle_tracking_ratio"])
+
+        title_layer, title_pad, text_w, text_h = render_gradient_title_layer(
+            title,
+            title_font,
+            style["color_a"],
+            style["color_b"],
+            style["direction"],
+            config,
+            dark_bg=dark_bg,
+        )
+        sub_layer, sub_pad, sub_w, sub_h = render_tracked_subtitle_layer(
+            subtitle,
+            sub_font,
+            style["color_a"],
+            tracking_px,
+            config,
+            dark_bg=dark_bg,
+        )
+        block_h = text_h + gap + sub_h
+        block_top = area_top + (max_area_h - block_h) / 2.0
+
+        title_left = round(center_x - text_w / 2.0)
+        title_top = round(block_top)
+        sub_left = round(center_x - sub_w / 2.0)
+        sub_top = round(block_top + text_h + gap)
+
+        title_rect = (title_left, title_top, title_left + text_w, title_top + text_h)
+        sub_rect = (sub_left, sub_top, sub_left + sub_w, sub_top + sub_h)
+        return (
+            title_layer,
+            (title_left - title_pad, title_top - title_pad),
+            sub_layer,
+            (sub_left - sub_pad, sub_top - sub_pad),
+            title_rect,
+            sub_rect,
+            block_h,
+        )
+
+    best = None
+    for step in range(25):
+        scale = 1.0 - step * 0.03
+        if scale < 0.35:
+            break
+        candidate = build_at_scale(scale)
+        _, _, _, _, title_rect, sub_rect, block_h = candidate
+        best = candidate
+        fits_bounds = (
+            block_h <= max_area_h
+            and title_rect[2] - title_rect[0] <= max_text_w
+            and sub_rect[2] - sub_rect[0] <= max_text_w
+        )
+        clear_of_sign = (
+            sign_box is None
+            or (not boxes_overlap(title_rect, sign_box) and not boxes_overlap(sub_rect, sign_box))
+        )
+        if fits_bounds and clear_of_sign:
+            return candidate
+    return best
+
+
+def scaled_title_config(config, height):
+    """1080p 기준 픽셀 값을 현재 이미지 높이에 비례해 조정해요."""
+    px_scale = height / 1080.0
+    if abs(px_scale - 1.0) < 1e-6:
+        return config
+    scaled = dict(config)
+    for key in (
+        "title_subtitle_gap_px",
+        "title_area_top_padding_px",
+        "title_area_bottom_padding_px",
+        "title_extrude_depth_px",
+        "title_shadow_offset_px",
+        "title_shadow_blur_px",
+        "subtitle_extrude_depth_px",
+        "subtitle_shadow_offset_px",
+        "subtitle_shadow_blur_px",
+    ):
+        value = int(config[key])
+        scaled[key] = 0 if value <= 0 else max(1, round(value * px_scale))
+    return scaled
+
+
+def composite_clipped_layer(canvas_rgba, layer, pos, clip_box):
+    """레이어가 지정된 영역(clip_box) 밖으로 번지지 않게 잘라서 합성해요."""
+    clip_l, clip_t, clip_r, clip_b = clip_box
+    x, y = pos
+    src_l = max(0, clip_l - x)
+    src_t = max(0, clip_t - y)
+    src_r = min(layer.width, clip_r - x)
+    src_b = min(layer.height, clip_b - y)
+    if src_r <= src_l or src_b <= src_t:
+        return
+    cropped = layer.crop((src_l, src_t, src_r, src_b))
+    canvas_rgba.alpha_composite(cropped, (x + src_l, y + src_t))
+
+
+def render_split_intro_frame(background, title, font_path, config, *, seed=0):
+    """4:6 분할 화면의 오른쪽 6 영역에 노래 제목과 부제(HAN/ROM/ENG Lyrics)를 그린 인트로 프레임을 만들어요."""
+    from PIL import ImageStat
+
+    width, height = background.size
+    area_left = round(width * float(config["title_area_left_ratio"]))
+    area_right = round(width * float(config["title_area_right_ratio"]))
+    area_left = max(0, min(width - 1, area_left))
+    area_right = max(area_left + 1, min(width, area_right))
+
+    region = background.crop((area_left, 0, area_right, height)).convert("RGB")
+    mean_rgb = ImageStat.Stat(region).mean[:3]
+    dark_bg = relative_luminance(mean_rgb) < float(config["title_light_bg_luminance_threshold"])
+
+    title_config = scaled_title_config(config, height)
+    style = choose_title_style(title, title_config, font_path, seed, dark_bg=dark_bg)
+    title_layer, title_pos, sub_layer, sub_pos, *_ = layout_intro_title_layers(
+        title,
+        title_config["title_subtitle_text"],
+        style,
+        title_config,
+        width,
+        height,
+        0,
+        None,
+        area_left=area_left,
+        area_right=area_right,
+    )
+
+    clip_box = (area_left, 0, area_right, height)
+    canvas_rgba = background.convert("RGBA")
+    composite_clipped_layer(canvas_rgba, title_layer, title_pos, clip_box)
+    composite_clipped_layer(canvas_rgba, sub_layer, sub_pos, clip_box)
+    return canvas_rgba.convert("RGB")
+
+
+def render_track_frames(
+    background,
+    cues,
+    duration,
+    config,
+    rect,
+    font_path,
+    work,
+    *,
+    source_font_path=None,
+    song_title=None,
+    seed=0,
+):
+    """첫 가사 전에는 인트로 제목(또는 대기 가사)을 보여 주고, 시작 후에는 다음 가사 시작까지 강조해요."""
     if not cues:
         blank = work / "blank.png"
         background.save(blank)
         return [(blank, duration)]
     starts = [Decimal(str(cue["start"])) for cue in cues]
+    use_intro = bool(song_title and config.get("title_subtitle_text"))
+    min_intro = Decimal(str(config.get("title_min_duration_seconds", 0))) if use_intro else Decimal(0)
+    intro_end = min(duration, max(starts[0], min_intro))
     timeline = []
-    if starts[0] > 0:
-        path = work / "waiting_0.png"
-        lyric_frame(background, cues, 0, config, font_path, rect,
-                    waiting=True, source_font_path=source_font_path).save(path)
-        timeline.append((path, starts[0]))
+    if intro_end > 0:
+        if use_intro:
+            path = work / "intro.png"
+            render_split_intro_frame(background, song_title, font_path, config, seed=seed).save(path)
+        else:
+            path = work / "waiting_0.png"
+            lyric_frame(background, cues, 0, config, font_path, rect,
+                        waiting=True, source_font_path=source_font_path).save(path)
+        timeline.append((path, intro_end))
     for index, (start, next_start) in enumerate(zip(starts, starts[1:] + [duration])):
+        # end는 실제 보컬보다 빠를 수 있어요. 다음 가사의 start까지 현재 가사를 유지하되,
+        # 인트로 최소 표시 구간과 겹치는 앞부분은 인트로가 채워요.
+        seg_start = max(start, intro_end)
+        if next_start <= seg_start:
+            continue
         path = work / f"cue_{index}.png"
         lyric_frame(background, cues, index, config, font_path, rect, source_font_path=source_font_path).save(path)
-        # end는 실제 보컬보다 빠를 수 있어요. 다음 가사의 start까지 현재 가사를 유지해요.
-        timeline.append((path, next_start - start))
+        timeline.append((path, next_start - seg_start))
     return timeline
 
 
@@ -748,8 +1192,23 @@ def render_video(ffmpeg, mp3, image_path, output, args, config, rect, font_path=
                         global_number("MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP"))
         with Image.open(image_path) as opened:
             background = ImageOps.exif_transpose(opened).convert("RGB")
+        song_title = None
+        seed = 0
+        if cues and config.get("title_subtitle_text"):
+            with mp3.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+            seed = song_color_seed(f"{mp3.stem}|{digest}")
+            song_title = extract_song_title(mp3.stem)
+            min_intro = Decimal(str(config.get("title_min_duration_seconds", 0)))
+            if min_intro > 0 or Decimal(str(cues[0]["start"])) > 0:
+                title_style = choose_title_style(song_title, config, font_path, seed)
+                print(
+                    f"인트로 제목: {song_title} (폰트: {Path(title_style['title_font_path']).stem})",
+                    flush=True,
+                )
         timeline = render_track_frames(background, cues, duration, config, rect, font_path, work,
-                                       source_font_path=source_font_path)
+                                       source_font_path=source_font_path,
+                                       song_title=song_title, seed=seed)
         temporary = output.with_suffix(".partial.mp4")
         print(f"MP4를 만들어요: {mp3.stem} / 약 {duration / 60:.1f}분", flush=True)
         try:

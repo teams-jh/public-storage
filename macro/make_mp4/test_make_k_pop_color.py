@@ -14,6 +14,95 @@ import make_k_pop_color as color_video
 
 
 class ColorLyricsTests(unittest.TestCase):
+    def test_title_font_pool_loads_downloaded_en_and_ko_fonts_and_picks_randomly(self):
+        config = color_video.color_settings()
+        fallback = color_video.find_font(config, None)
+        en_fonts = color_video.folder_title_fonts(config["title_latin_fonts_folder"])
+        ko_fonts = color_video.folder_title_fonts(config["title_korean_fonts_folder"])
+        self.assertGreaterEqual(len(en_fonts), 10)
+        self.assertGreaterEqual(len(ko_fonts), 8)
+
+        en_picked = {
+            color_video.choose_title_style("LOVE ATTACK", config, fallback, seed=seed)["title_font_path"]
+            for seed in range(30)
+        }
+        ko_picked = {
+            color_video.choose_title_style("별빛처럼", config, fallback, seed=seed)["title_font_path"]
+            for seed in range(30)
+        }
+        self.assertTrue(en_picked.issubset(set(en_fonts)))
+        self.assertTrue(ko_picked.issubset(set(ko_fonts)))
+        self.assertGreater(len(en_picked), 3)
+        self.assertGreater(len(ko_picked), 3)
+
+    def test_extract_album_name_and_preflight_blocks_missing_album_before_encoding(self):
+        self.assertEqual(
+            color_video.extract_album_name("[미니 1집 SCENEDROME] LOVE ATTACK 222"),
+            "미니 1집 SCENEDROME",
+        )
+        self.assertEqual(
+            color_video.extract_album_name("01. [미니 2집 Glow Up] Glow Up"),
+            "미니 2집 Glow Up",
+        )
+        self.assertIsNone(color_video.extract_album_name("LOVE ATTACK"))
+        self.assertIsNone(color_video.extract_album_name("[] LOVE ATTACK"))
+
+        config = color_video.color_settings()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            images_root = root / "images"
+            album_ok = images_root / "미니 1집 SCENEDROME"
+            album_ok.mkdir(parents=True)
+            Image.new("RGB", (400, 500), (200, 80, 90)).save(album_ok / "제나 - ZENA.png")
+
+            ok_mp3 = root / "[미니 1집 SCENEDROME] LOVE ATTACK.mp3"
+            ok_json = ok_mp3.with_suffix(".lyrics.json")
+            ok_mp3.write_bytes(b"mp3")
+            ok_json.write_text(
+                json.dumps({"cues": [{"start": 0, "end": 1, "ko": "가사", "en": "Lyrics", "members": ["제나 - ZENA"]}]}),
+                encoding="utf-8",
+            )
+
+            # 정상 앨범 폴더가 있으면 통과해요.
+            resolved = color_video.preflight_validate_tracks([(ok_mp3, ok_json)], images_root, config)
+            self.assertEqual(resolved, [(ok_mp3, ok_json, album_ok)])
+
+            # 존재하지 않는 앨범명이 하나라도 섞여 있으면 시작 단계에서 전체 실행을 막아요.
+            missing_album_mp3 = root / "[없는 앨범] TEST.mp3"
+            missing_album_json = missing_album_mp3.with_suffix(".lyrics.json")
+            missing_album_mp3.write_bytes(b"mp3")
+            missing_album_json.write_text(ok_json.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "없는 앨범"):
+                color_video.preflight_validate_tracks(
+                    [(ok_mp3, ok_json), (missing_album_mp3, missing_album_json)],
+                    images_root,
+                    config,
+                )
+
+            # 파일명에 [앨범명] 자체가 없어도 시작 단계에서 막아요.
+            no_bracket_mp3 = root / "NO ALBUM.mp3"
+            no_bracket_json = no_bracket_mp3.with_suffix(".lyrics.json")
+            no_bracket_mp3.write_bytes(b"mp3")
+            no_bracket_json.write_text(ok_json.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"\[앨범명\]"):
+                color_video.preflight_validate_tracks(
+                    [(ok_mp3, ok_json), (no_bracket_mp3, no_bracket_json)],
+                    images_root,
+                    config,
+                )
+
+            # main() 단계에서도 인코딩이나 결과 폴더 생성 전에 중단돼요.
+            output_dir = root / "result"
+            with patch.object(
+                color_video.sys,
+                "argv",
+                ["make_k_pop_color.py", "--folder", str(root), "--output", str(output_dir)],
+            ), patch.object(color_video, "render_color_video") as renderer:
+                with self.assertRaises(ValueError):
+                    color_video.main()
+            renderer.assert_not_called()
+            self.assertFalse(output_dir.exists())
+
     def test_extract_song_title_strips_album_brackets_and_track_numbers(self):
         self.assertEqual(color_video.extract_song_title("[미니 1집 SCENEDROME] LOVE ATTACK"), "LOVE ATTACK")
         self.assertEqual(color_video.extract_song_title("054. [Love Yourself 結 'Answer'] MIC Drop"), "MIC Drop")
@@ -55,15 +144,81 @@ class ColorLyricsTests(unittest.TestCase):
                 [(path.name, length) for path, length in timeline],
                 [("intro.png", Decimal("2.5")), ("cue_0.png", Decimal("1.5")), ("idle.png", Decimal("2.0"))],
             )
+            immediate_cues = [
+                {"start": 0.0, "end": 1.2, "ko": "바로 시작", "en": "Start now", "members": ["리브 - LIV"]},
+                {"start": 1.2, "end": 2.0, "ko": "다음", "en": "Next", "members": ["제나 - ZENA"]},
+            ]
+            immediate_timeline = color_video.render_color_track_frames(
+                slots,
+                cards,
+                member_colors,
+                immediate_cues,
+                Decimal("2.0"),
+                font_path,
+                config,
+                work,
+                song_title="LOVE ATTACK",
+                seed=19,
+            )
+            self.assertEqual(
+                [(path.name, length) for path, length in immediate_timeline],
+                [("intro.png", Decimal("0.5")), ("cue_0.png", Decimal("0.7")), ("cue_1.png", Decimal("0.8"))],
+            )
+            self.assertEqual(sum(length for _, length in immediate_timeline), Decimal("2.0"))
             intro_a = color_video.render_intro_frame(slots, cards, "LOVE ATTACK", font_path, config, seed=1)
             intro_b = color_video.render_intro_frame(slots, cards, "LOVE ATTACK", font_path, config, seed=99)
             self.assertEqual(intro_a.size, (1920, 1080))
             self.assertNotEqual(intro_a.tobytes(), intro_b.tobytes())
 
+            # 제목과 부제가 오른쪽 아래 싸인 영역을 침범하지 않는지 검증해요.
+            sign = color_video.load_sign_overlay(config)
+            top_half_y = round(config["height"] * config["top_half_ratio"])
+            sign_x = config["width"] - sign.width - config["sign_margin_right_px"]
+            sign_y = config["height"] - sign.height - config["sign_margin_bottom_px"]
+            safe = int(config["title_sign_safe_margin_px"])
+            sign_box = (sign_x - safe, sign_y - safe, config["width"], config["height"])
+            for sample_title in ("NEON", "LOVE ATTACK", "VERY LONG SONG TITLE EXAMPLE"):
+                style = color_video.choose_title_style(sample_title, config, font_path, seed=19)
+                _, _, _, _, title_rect, sub_rect, _ = color_video.layout_intro_title_layers(
+                    sample_title,
+                    config["title_subtitle_text"],
+                    style,
+                    config,
+                    config["width"],
+                    config["height"],
+                    top_half_y,
+                    sign_box,
+                )
+                self.assertFalse(color_video.boxes_overlap(title_rect, sign_box))
+                self.assertFalse(color_video.boxes_overlap(sub_rect, sign_box))
+
     def test_split_member_name_handles_korean_english_and_single_name(self):
         self.assertEqual(color_video.split_member_name("제나 - ZENA"), ("제나", "ZENA"))
         self.assertEqual(color_video.split_member_name("리브-LIV"), ("리브", "LIV"))
         self.assertEqual(color_video.split_member_name("미나미"), ("미나미", ""))
+        self.assertEqual(color_video.split_member_name("RM - RM"), ("RM", ""))
+        self.assertEqual(color_video.split_member_name("rm - RM"), ("rm", ""))
+        self.assertEqual(color_video.split_member_name("V-V"), ("V", ""))
+
+    def test_draw_member_name_draws_once_when_both_parts_match(self):
+        config = color_video.color_settings()
+        font_path = color_video.find_font(config, None)
+        card = Image.new("RGB", (400, 500), (80, 120, 220))
+        original_text = ImageDraw.ImageDraw.text
+        drawn = []
+
+        def record_text(drawer, position, text, **kwargs):
+            drawn.append(text)
+            return original_text(drawer, position, text, **kwargs)
+
+        with patch.object(ImageDraw.ImageDraw, "text", new=record_text):
+            color_video.draw_member_name(card, "RM - RM", (220, 80, 90), font_path, config)
+        self.assertEqual(drawn, ["RM"])
+
+        drawn.clear()
+        with patch.object(ImageDraw.ImageDraw, "text", new=record_text):
+            color_video.draw_member_name(card, "제나 - ZENA", (220, 80, 90), font_path, config)
+        self.assertEqual(drawn, ["제나", "ZENA"])
 
     def test_collect_and_resolve_members_with_all_and_multi(self):
         config = color_video.color_settings()

@@ -377,6 +377,20 @@ export const MAKE_MP4_LYRICS_FONT = "noto_sans_kr_bold";
  * translation_model: 로컬 한국어→영어 모델 ID 또는 폴더 경로. 변경하면 번역 품질과 다운로드 용량이 달라져요.
  * translation_max_new_tokens: 한 문장에서 생성할 최대 토큰 수(개). 늘리면 긴 번역을 생성할 수 있어요.
  * encoder_preset/crf: H.264 속도 설정/품질 지수(0~51). 느린 preset과 낮은 crf는 변환 비용이 늘어요.
+ * title_subtitle_text: 최초 가사 시작 전 인트로 화면에서 노래 제목 아래에 표시할 부제 문구예요.
+ * title_min_duration_seconds: 노래 시작 직후 가사가 나오더라도 인트로 제목을 최소한으로 보여 줄 시간(단위: 초)이에요. 0.5이면 첫 가사가 0초에 시작해도 0.5초 동안 제목을 표시해요.
+ * title_area_left_ratio/title_area_right_ratio: 4:6 분할 화면에서 인트로 제목·부제를 배치할 오른쪽 영역의 가로 시작·끝 비율(0~1)이에요. 0.4~1.0이면 오른쪽 60% 영역을 사용해요.
+ * title_light_bg_luminance_threshold: 오른쪽 배경 영역을 밝은 배경으로 판단할 상대 휘도 기준(0~1)이에요. 기준 미만인 어두운 배경에서는 밝은 제목 그라데이션 조합을 자동으로 선택해요.
+ * title_latin_fonts_folder/title_korean_fonts_folder: 영문·한글 노래 제목 전용 폰트 폴더(macro/make_mp4 기준 상대 경로)예요. 이 폴더 안의 .ttf/.otf 파일 중에서 곡별 시드로 랜덤 선택해요.
+ * title_latin_font_candidates/title_korean_font_candidates: 전용 폰트 폴더가 비어 있을 때 대신 쓸 예비 글꼴 경로 목록이에요.
+ * title_subtitle_font_candidates: 부제(HAN/ROM/ENG Lyrics)에 사용할 깔끔한 산세리프 글꼴 후보 목록이에요.
+ * title_gradient_palettes/title_dark_bg_gradient_palettes: 밝은 배경/어두운 배경에서 인트로 노래 제목에 랜덤으로 적용할 2색 그라데이션 조합 목록이에요.
+ * title_max_font_ratio/title_min_font_ratio: 캔버스 높이 대비 인트로 노래 제목의 최대·최소 글자 크기 비율(0~1)이에요.
+ * title_subtitle_font_ratio/title_subtitle_tracking_ratio/title_subtitle_gap_px: 부제 글자 크기 비율, 자간 비율, 제목과 부제 사이 간격(픽셀, 1080p 기준)이에요.
+ * title_padding_x_ratio: 인트로 제목 영역 너비 대비 좌우 여백 비율(0~0.5)이에요.
+ * title_area_top_padding_px/title_area_bottom_padding_px: 인트로 제목 영역의 위·아래 최소 여백(픽셀, 1080p 기준)이에요.
+ * title_extrude_depth_px/title_shadow_offset_px/title_shadow_blur_px/title_shadow_opacity: 인트로 제목의 3D 음영 깊이와 부드러운 그림자 설정이에요.
+ * subtitle_extrude_depth_px/subtitle_shadow_offset_px/subtitle_shadow_blur_px/subtitle_shadow_opacity: 부제의 3D 음영 깊이와 부드러운 그림자 설정이에요.
  */
 export const MAKE_K_POP_LYRICS_CONFIG = {
   "source_language": "ko",
@@ -432,7 +446,78 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
   "translation_model": "Helsinki-NLP/opus-mt-ko-en",
   "translation_max_new_tokens": 128,
   "encoder_preset": "veryfast",
-  "crf": 20
+  "crf": 20,
+  "title_subtitle_text": "HAN/ROM/ENG Lyrics",
+  "title_min_duration_seconds": 0.5,
+  "title_area_left_ratio": 0.4,
+  "title_area_right_ratio": 1.0,
+  "title_light_bg_luminance_threshold": 0.22,
+  "title_latin_fonts_folder": "title_fonts/en",
+  "title_korean_fonts_folder": "title_fonts/ko",
+  "title_latin_font_candidates": [
+    "C:/Windows/Fonts/Montserrat-Black.ttf",
+    "C:/Windows/Fonts/BarlowCondensed-Black.ttf",
+    "C:/Windows/Fonts/BebasNeue-Regular.ttf",
+    "C:/Windows/Fonts/Oswald-Bold.ttf",
+    "C:/Windows/Fonts/Raleway-Black.ttf",
+    "C:/Windows/Fonts/Lato-Black.ttf",
+    "C:/Windows/Fonts/RobotoSlab-Black.ttf",
+    "C:/Windows/Fonts/Dosis-ExtraBold.ttf",
+    "C:/Windows/Fonts/BAUHS93.TTF"
+  ],
+  "title_korean_font_candidates": [
+    "NotoSansKR-Bold.otf",
+    "C:/Windows/Fonts/NanumGothicExtraBold.ttf",
+    "C:/Windows/Fonts/KoPubDotumBold.ttf",
+    "C:/Windows/Fonts/NanumMyeongjoExtraBold.ttf",
+    "C:/Windows/Fonts/KoPubBatangBold.ttf",
+    "C:/Windows/Fonts/malgunbd.ttf"
+  ],
+  "title_subtitle_font_candidates": [
+    "C:/Windows/Fonts/Montserrat-Bold.ttf",
+    "C:/Windows/Fonts/Lato-Bold.ttf",
+    "NotoSansKR-Bold.otf"
+  ],
+  "title_gradient_palettes": [
+    ["#16265E", "#B8293D"],
+    ["#1E2559", "#147A8A"],
+    ["#4A1959", "#C4366F"],
+    ["#1F2937", "#2653B8"],
+    ["#124B42", "#1F8A5B"],
+    ["#6B1835", "#D15145"],
+    ["#3D231B", "#A67519"],
+    ["#2D1D66", "#8836B5"],
+    ["#12355B", "#1F75B8"],
+    ["#262B38", "#A84266"]
+  ],
+  "title_dark_bg_gradient_palettes": [
+    ["#F8FAFC", "#93C5FD"],
+    ["#FFF7ED", "#FDBA74"],
+    ["#FDF2F8", "#F9A8D4"],
+    ["#ECFEFF", "#67E8F9"],
+    ["#F5F3FF", "#C4B5FD"],
+    ["#ECFDF5", "#6EE7B7"],
+    ["#FEFCE8", "#FDE047"],
+    ["#FFE4E6", "#FDA4AF"],
+    ["#F0F9FF", "#7DD3FC"],
+    ["#FAF5FF", "#E879F9"]
+  ],
+  "title_max_font_ratio": 0.18,
+  "title_min_font_ratio": 0.04,
+  "title_subtitle_font_ratio": 0.042,
+  "title_subtitle_tracking_ratio": 0.08,
+  "title_subtitle_gap_px": 28,
+  "title_padding_x_ratio": 0.06,
+  "title_area_top_padding_px": 36,
+  "title_area_bottom_padding_px": 36,
+  "title_extrude_depth_px": 5,
+  "title_shadow_offset_px": 10,
+  "title_shadow_blur_px": 11,
+  "title_shadow_opacity": 0.28,
+  "subtitle_extrude_depth_px": 3,
+  "subtitle_shadow_offset_px": 6,
+  "subtitle_shadow_blur_px": 7,
+  "subtitle_shadow_opacity": 0.26
 };
 
 /**
@@ -553,7 +638,9 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
  * - sign_margin_right_px/sign_margin_bottom_px: 영상 오른쪽·아래쪽 가장자리에서 싸인까지의 여백(픽셀)이에요.
  * - sign_opacity: 싸인 이미지의 불투명도(0~1)예요. 낮추면 은은한 워터마크처럼 보여요.
  * - title_subtitle_text: 최초 가사 시작 전 인트로 화면에서 노래 제목 아래에 표시할 부제 문구예요.
- * - title_latin_font_candidates/title_korean_font_candidates: 영문/한글 노래 제목에 랜덤으로 고를 디스플레이 글꼴 경로 목록이에요. 시스템에 존재하는 글꼴만 후보로 사용해요.
+ * - title_min_duration_seconds: 노래 제목(인트로 화면)을 최소한 보여 줄 시간(단위: 초)이에요. 첫 가사가 이 시간보다 일찍 시작하거나 0초에 시작해도 이 시간만큼 제목을 보여 준 뒤 가사를 표시해요. 0이면 첫 가사 시작 시각까지만 보여 줘요.
+ * - title_latin_fonts_folder/title_korean_fonts_folder: 영문·한글 노래 제목 전용으로 내려받은 폰트 폴더(macro/make_mp4 기준 상대 경로)예요. 이 폴더 안의 .ttf/.otf 파일 중에서 곡별 시드로 랜덤 선택해요.
+ * - title_latin_font_candidates/title_korean_font_candidates: 전용 폰트 폴더가 비어 있을 때 대신 쓸 예비 글꼴 경로 목록이에요.
  * - title_subtitle_font_candidates: 부제(COLOR CODED LYRICS)에 사용할 깔끔한 산세리프 글꼴 후보 목록이에요.
  * - title_gradient_palettes: 인트로 노래 제목과 상단 바에 랜덤으로 적용할 2색 그라데이션 조합 목록이에요.
  * - title_max_font_ratio/title_min_font_ratio: 캔버스 높이 대비 인트로 노래 제목의 최대·최소 글자 크기 비율(0~1)이에요.
@@ -561,6 +648,8 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
  * - title_subtitle_tracking_ratio: 부제 글자 사이의 추가 자간 비율(부제 글자 크기 대비)이에요.
  * - title_subtitle_gap_px: 노래 제목과 아래 부제 사이의 세로 간격(픽셀)이에요.
  * - title_padding_x_ratio: 인트로 제목 영역의 좌우 여백 비율(전체 너비 대비 0~0.5)이에요.
+ * - title_area_top_padding_px/title_area_bottom_padding_px: 하단 영역에서 인트로 제목·부제 묶음의 위·아래 최소 여백(픽셀)이에요.
+ * - title_sign_safe_margin_px: 인트로 제목·부제가 오른쪽 아래 싸인과 겹치지 않도록 확보하는 최소 여유 간격(픽셀)이에요.
  * - title_extrude_depth_px: 인트로 제목에 입체감을 주는 얇은 3D 음영 깊이(픽셀)예요.
  * - title_shadow_offset_px/title_shadow_blur_px/title_shadow_opacity: 인트로 제목 아래에 드리우는 부드러운 그림자의 이동(픽셀), 블러 반경(픽셀), 불투명도(0~1)예요.
  * - subtitle_extrude_depth_px/subtitle_shadow_offset_px/subtitle_shadow_blur_px/subtitle_shadow_opacity: 부제(COLOR CODED LYRICS)에 적용하는 3D 음영 깊이와 부드러운 그림자 설정이에요.
@@ -624,6 +713,9 @@ export const MAKE_K_POP_COLOR_LYRICS_CONFIG = {
   "sign_margin_bottom_px": 24,
   "sign_opacity": 1.0,
   "title_subtitle_text": "COLOR CODED LYRICS",
+  "title_min_duration_seconds": 0.5,
+  "title_latin_fonts_folder": "title_fonts/en",
+  "title_korean_fonts_folder": "title_fonts/ko",
   "title_latin_font_candidates": [
     "C:/Windows/Fonts/Montserrat-Black.ttf",
     "C:/Windows/Fonts/BarlowCondensed-Black.ttf",
@@ -660,19 +752,22 @@ export const MAKE_K_POP_COLOR_LYRICS_CONFIG = {
     ["#12355B", "#1F75B8"],
     ["#262B38", "#A84266"]
   ],
-  "title_max_font_ratio": 0.165,
+  "title_max_font_ratio": 0.25,
   "title_min_font_ratio": 0.045,
-  "title_subtitle_font_ratio": 0.044,
-  "title_subtitle_tracking_ratio": 0.14,
-  "title_subtitle_gap_px": 30,
-  "title_padding_x_ratio": 0.08,
-  "title_extrude_depth_px": 4,
-  "title_shadow_offset_px": 9,
-  "title_shadow_blur_px": 10,
+  "title_subtitle_font_ratio": 0.056,
+  "title_subtitle_tracking_ratio": 0.13,
+  "title_subtitle_gap_px": 32,
+  "title_padding_x_ratio": 0.06,
+  "title_area_top_padding_px": 36,
+  "title_area_bottom_padding_px": 36,
+  "title_sign_safe_margin_px": 24,
+  "title_extrude_depth_px": 5,
+  "title_shadow_offset_px": 10,
+  "title_shadow_blur_px": 11,
   "title_shadow_opacity": 0.28,
-  "subtitle_extrude_depth_px": 2,
-  "subtitle_shadow_offset_px": 5,
-  "subtitle_shadow_blur_px": 6,
+  "subtitle_extrude_depth_px": 3,
+  "subtitle_shadow_offset_px": 6,
+  "subtitle_shadow_blur_px": 7,
   "subtitle_shadow_opacity": 0.26
 };
 
@@ -837,4 +932,70 @@ export const YOUTUBE_PLAYLIST_DEDUPE_CONFIG = {
     "removal_notice_text": "(?:\\b(?:removed|deleted) from (?:this |the )?playlist\\b|^\\s*(?:Video removed|동영상(?:을|이)?\\s*(?:삭제|제거)(?:됨|했어요|했습니다|되었어요|되었습니다))[\\s.!]*(?:Undo|실행\\s*취소)?\\s*$|재생목록에서[\\s\\S]*?(?:(?:삭제|제거|제외)\\s*(?:했|됐|됨|되었)|뺐어요))",
     "empty_text": "^(?:No videos(?: in (?:this|the) playlist)?|This playlist (?:is empty|has no videos)|재생목록에 동영상이 없어요|(?:이 )?재생목록에 동영상이 없습니다|동영상이 (?:없습니다|없어요))[.!]?$"
   }
+} as const;
+
+/**
+ * change_thumnail1.py와 change_thumnail2.py에서 재생목록 영상의 썸네일을 가장 왼쪽 프레임으로 바꿀 때 쓰는 설정이에요.
+ * - video_edit_path_template: 영상 ID를 YouTube Studio 세부정보 편집 경로로 바꾸는 형식 문자열이에요.
+ * - ui_timeout_ms: 세부정보 화면과 프레임 선택 대화상자 요소를 기다리는 최대 시간(단위: ms)이에요. 늘리면 느린 화면을 더 오래 기다려요.
+ * - save_timeout_ms: 저장 요청이 끝날 때까지 기다리는 최대 시간(단위: ms)이에요. 늘리면 느린 저장 응답을 더 오래 기다려요.
+ * - poll_interval_ms: 화면 상태 변화(대화상자·저장 완료 등)를 확인하는 간격(단위: ms)이에요. 줄이면 반응이 빨라지지만 검사 횟수가 늘어요.
+ * - frame_settle_ms: 프레임 선택 대화상자가 열린 뒤 썸네일 후보 목록이 안정되기를 기다리는 시간(단위: ms)이에요.
+ * - after_frame_click_ms: 가장 왼쪽 프레임을 클릭한 뒤 완료 버튼이 활성화되기를 기다리는 시간(단위: ms)이에요.
+ * - after_done_wait_ms: 완료 버튼을 누른 뒤 저장 버튼이 활성화되기를 기다리는 시간(단위: ms)이에요.
+ * - after_done_delay_ms: 완료 버튼을 눌러 창이 닫힌 뒤 저장 전에 추가로 기다리는 시간(단위: ms)이에요.
+ * - save_settle_ms: 저장 버튼을 누른 뒤 완료 판정 전에 기다리는 최소 안정 시간(단위: ms)이에요.
+ * - after_save_delay_ms: 저장을 마친 뒤 다음 영상으로 이동하기 전에 추가로 기다리는 시간(단위: ms)이에요.
+ * - frame_min_width_px, frame_min_height_px: 대화상자 안에서 썸네일 후보로 인정할 최소 너비·높이(단위: px)예요.
+ * - frame_max_dialog_ratio: 썸네일 후보가 대화상자 전체 너비·높이 대비 차지할 수 있는 최대 비율(0.0~1.0)이에요.
+ * - frame_dedupe_px: 같은 위치로 묶어 중복 제거할 썸네일 후보 좌표 오차(단위: px)예요.
+ * - selectors: 세부정보 화면의 '동영상에서 선택', 프레임 선택 대화상자, 완료/취소/저장 버튼과 알림 문구를 찾는 CSS 선택자 및 정규식이에요.
+ * Python에서도 읽으므로 객체 내부는 주석과 후행 쉼표 없이 JSON 문법을 유지해요.
+ */
+export const YOUTUBE_THUMBNAIL_CONFIG = {
+  "video_edit_path_template": "/video/{video_id}/edit",
+  "ui_timeout_ms": 30000,
+  "save_timeout_ms": 30000,
+  "poll_interval_ms": 150,
+  "frame_settle_ms": 700,
+  "after_frame_click_ms": 1200,
+  "after_done_wait_ms": 1500,
+  "after_done_delay_ms": 3000,
+  "save_settle_ms": 600,
+  "after_save_delay_ms": 10000,
+  "frame_min_width_px": 60,
+  "frame_min_height_px": 40,
+  "frame_max_dialog_ratio": 0.7,
+  "frame_dedupe_px": 12,
+  "selectors": {
+    "select_from_video_text": "^(?:동영상에서\\s*선택|Select\\s+from\\s+(?:your\\s+)?video)$",
+    "select_from_video_container": "ytcp-thumbnails-compact-editor, ytcp-thumbnail-editor, ytcp-thumbnail-uploader, #thumbnail-section, ytcp-video-metadata-editor-basics",
+    "frame_dialog": "[role='dialog'], tp-yt-paper-dialog[opened], ytcp-dialog[opened], ytcp-dialog",
+    "frame_dialog_text": "(?:동영상에서\\s*프레임\\s*선택|Select\\s+(?:a\\s+)?frame\\s+from\\s+(?:your\\s+)?video|Pick\\s+(?:a\\s+)?frame)",
+    "interactive_frame_selector": "[role='radio'], [role='option'], ytcp-thumbnail-picker-item, button, [role='button'], ytcp-still-cell, [tabindex]",
+    "dialog_button": "button, [role='button'], ytcp-button, tp-yt-paper-button",
+    "done_text": "^(?:완료|Done)$",
+    "cancel_text": "^(?:취소|Cancel)$",
+    "save_button": "ytcp-button#save, #save",
+    "save_text": "^(?:저장|Save)$",
+    "save_toast": "ytcp-toast, tp-yt-paper-toast, [role='status'], [role='alert'], [aria-live='polite'], [aria-live='assertive']",
+    "save_toast_text": "(?:변경\\s*사항이?\\s*저장|저장됨|저장했어요|Changes\\s+saved|\\bSaved\\b)"
+  }
+} as const;
+
+/**
+ * macro/capture_thumnail/make_capture.py에서 MP4의 특정 시점 프레임을 이미지로 저장할 때 쓰는 설정이에요.
+ * - target_dir: 원본 MP4 파일을 읽는 하위 폴더 이름이에요. make_capture.py가 있는 폴더를 기준으로 해요.
+ * - result_dir: 캡처한 이미지를 저장하는 하위 폴더 이름이에요. 폴더가 없으면 실행할 때 자동으로 만들어요.
+ * - default_time: --time 옵션을 생략했을 때 캡처할 기본 시점(형식: HH:MM:SS)이에요. 바꾸면 기본 캡처 시점이 함께 바뀌어요.
+ * - output_extension: 저장할 이미지 확장자예요. png는 화질 손실 없이 저장해요.
+ * - video_extensions: target_dir에서 처리할 동영상 확장자 목록이에요. 소문자로 비교해 대소문자를 구분하지 않아요.
+ * Python에서도 읽으므로 객체 내부는 주석과 후행 쉼표 없이 JSON 문법을 유지해요.
+ */
+export const CAPTURE_THUMBNAIL_CONFIG = {
+  "target_dir": "target",
+  "result_dir": "result",
+  "default_time": "00:00:00",
+  "output_extension": ".png",
+  "video_extensions": [".mp4"]
 } as const;
