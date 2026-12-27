@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
+import make_eng_pop_color as eng_color_video
 import make_k_pop_color as color_video
 
 
@@ -455,6 +456,188 @@ class ColorLyricsTests(unittest.TestCase):
 
             output = root / "mini.mp4"
             args = type("Args", (), {"seed": 123})()
+            color_video.render_color_video(ffmpeg, mp3, lyrics_path, images, output, args, config, font_path)
+            self.assertTrue(output.is_file())
+            self.assertGreater(output.stat().st_size, 0)
+
+    def test_no_title_cli_option_skips_intro_title(self):
+        ffmpeg = color_video.find_ffmpeg()
+        config = color_video.color_settings()
+        font_path = color_video.find_font(config, None)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            images = root / "images" / "TEST"
+            images.mkdir(parents=True)
+            Image.new("RGB", (400, 500), (220, 80, 90)).save(images / "리브 - LIV.png")
+            mp3 = root / "[TEST] mini.mp3"
+            subprocess.run(
+                [ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", str(mp3)],
+                check=True,
+            )
+            lyrics_path = mp3.with_suffix(".lyrics.json")
+            lyrics_path.write_text(
+                json.dumps(
+                    {
+                        "cues": [
+                            {"start": 0.0, "end": 1.0, "ko": "안녕", "en": "Hello", "members": ["리브 - LIV"]},
+                            {"start": 1.0, "end": 2.0, "ko": "잘가", "en": "Bye", "members": ["리브 - LIV"]},
+                        ]
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            out_dir = root / "result"
+            with patch.object(
+                color_video.sys,
+                "argv",
+                ["make_k_pop_color.py", "--option", "--no_title", "--folder", str(root), "--output", str(out_dir)],
+            ), patch.object(color_video, "render_color_video") as renderer:
+                self.assertEqual(color_video.main(), 0)
+            called_args = renderer.call_args.args[5]
+            self.assertTrue(called_args.no_title)
+            self.assertEqual(called_args.output_option, "1")
+
+            def write_dummy_encode(_ffmpeg, _timeline, _audio_input, _duration, _config, _work, output_path):
+                output_path.write_bytes(b"mp4")
+
+            args = type("Args", (), {"seed": 123, "no_title": True})()
+            with patch.object(color_video, "render_intro_frame") as intro_renderer, \
+                    patch.object(color_video, "encode_timeline", side_effect=write_dummy_encode) as encode_mock:
+                color_video.render_color_video(
+                    ffmpeg, mp3, lyrics_path, images, root / "mini.mp4", args, config, font_path
+                )
+            intro_renderer.assert_not_called()
+            timeline = encode_mock.call_args.args[1]
+            self.assertEqual(
+                [(path.name, length) for path, length in timeline],
+                [("cue_0.png", Decimal("1.0")), ("cue_1.png", Decimal("1.0"))],
+            )
+
+    def test_eng_pop_color_settings_and_en_pron_ko_order(self):
+        config = eng_color_video.color_settings()
+        self.assertEqual(config["input_folder"], "eng_pop_color")
+        self.assertEqual(config["output_folder"], "result/eng_pop_color")
+        self.assertEqual(config["members_images_folder"], "images")
+        self.assertEqual(config["source_language"], "en")
+        self.assertEqual(config["romanization_language"], "pron")
+        self.assertEqual(config["target_language"], "ko")
+        self.assertEqual((config["width"], config["height"]), (1920, 1080))
+
+        # en → pron → ko 순서로 표시해요.
+        full_cue = {
+            "en": "'Cause I, I, I'm in the stars tonight",
+            "pron": "커즈 아, 아, 아임 인 더 스타즈 투나잇",
+            "ko": "오늘 밤 난 별들 속에 있으니까",
+        }
+        self.assertEqual(color_video.color_cue_languages(full_cue, config), ("en", "pron", "ko"))
+
+        # en과 ko가 같더라도 pron이 다르면 중복 번역만 빼고 en → pron을 표시해요.
+        same_ko = {
+            "en": "Swim, swim",
+            "pron": "스윔, 스윔",
+            "ko": "Swim, swim",
+        }
+        self.assertEqual(color_video.color_cue_languages(same_ko, config), ("en", "pron"))
+
+        # en·pron·ko가 모두 같으면 en 한 줄만 표시해요.
+        all_same = {"en": "Oh, oh", "pron": "Oh, oh", "ko": "Oh, oh"}
+        self.assertEqual(color_video.color_cue_languages(all_same, config), ("en",))
+
+        # pron이 없으면 en → ko 두 줄을 표시해요.
+        no_pron = {"en": "Light it up", "ko": "밝게 비춰"}
+        self.assertEqual(color_video.color_cue_languages(no_pron, config), ("en", "ko"))
+
+        # 실제 프레임 렌더링에서 en → pron → ko가 위에서 아래 순서로 그려지는지 검증해요.
+        font_path = color_video.find_font(config, None)
+        members = ["정국 - JUNGKOOK", "RM - RM"]
+        member_colors = color_video.assign_member_colors(members, config, seed=17)
+        with tempfile.TemporaryDirectory() as directory:
+            images = Path(directory) / "images"
+            images.mkdir()
+            Image.new("RGB", (400, 500), (220, 80, 90)).save(images / "정국 - JUNGKOOK.png")
+            Image.new("RGB", (400, 500), (80, 120, 220)).save(images / "RM - RM.png")
+            slots, cards = color_video.build_member_cards(members, member_colors, images, font_path, config)
+
+            drawn = []
+            original_text = ImageDraw.ImageDraw.text
+
+            def record_text(drawer, position, text, **kwargs):
+                drawn.append((text, position[1], kwargs.get("fill")))
+                return original_text(drawer, position, text, **kwargs)
+
+            cue = {
+                "en": "Water falling off your skin",
+                "pron": "워터 폴링 오프 유어 스킨",
+                "ko": "피부 위로 흘러내리는 물방울",
+                "members": ["정국 - JUNGKOOK"],
+            }
+            with patch.object(ImageDraw.ImageDraw, "text", new=record_text):
+                color_video.render_color_frame(slots, cards, member_colors, cue, font_path, config)
+
+            self.assertEqual(
+                [text for text, _, _ in drawn],
+                ["Water falling off your skin", "워터 폴링 오프 유어 스킨", "피부 위로 흘러내리는 물방울"],
+            )
+            ys = [y for _, y, _ in drawn]
+            self.assertEqual(ys, sorted(ys))
+            self.assertTrue(all(fill == member_colors["정국 - JUNGKOOK"] for _, _, fill in drawn))
+
+    def test_eng_pop_color_main_and_short_mp4_encoding(self):
+        ffmpeg = color_video.find_ffmpeg()
+        config = eng_color_video.color_settings()
+        font_path = color_video.find_font(config, None)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            images = root / "images" / "BE"
+            images.mkdir(parents=True)
+            Image.new("RGB", (400, 500), (220, 80, 90)).save(images / "정국 - JUNGKOOK.png")
+            Image.new("RGB", (400, 500), (80, 120, 220)).save(images / "RM - RM.png")
+
+            mp3 = root / "003. [BE] Dynamite.mp3"
+            subprocess.run(
+                [ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", str(mp3)],
+                check=True,
+            )
+            lyrics_path = mp3.with_suffix(".lyrics.json")
+            lyrics_path.write_text(
+                json.dumps(
+                    {
+                        "source_language": "en",
+                        "cues": [
+                            {
+                                "start": 0.2,
+                                "end": 1.0,
+                                "en": "'Cause I'm in the stars tonight",
+                                "pron": "커즈 아임 인 더 스타즈 투나잇",
+                                "ko": "오늘 밤 난 별들 속에 있으니까",
+                                "members": ["정국 - JUNGKOOK"],
+                            },
+                            {
+                                "start": 1.0,
+                                "end": 1.8,
+                                "en": "Dynamite",
+                                "pron": "다이너마이트",
+                                "ko": "Dynamite",
+                                "members": ["all"],
+                            },
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            out_dir = root / "result"
+            with patch.object(
+                color_video.sys,
+                "argv",
+                ["make_eng_pop_color.py", "--dry-run", "--folder", str(root), "--output", str(out_dir)],
+            ):
+                self.assertEqual(eng_color_video.main(), 0)
+
+            output = root / "dynamite.mp4"
+            args = type("Args", (), {"seed": 77})()
             color_video.render_color_video(ffmpeg, mp3, lyrics_path, images, output, args, config, font_path)
             self.assertTrue(output.is_file())
             self.assertGreater(output.stat().st_size, 0)

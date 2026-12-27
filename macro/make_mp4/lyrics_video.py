@@ -29,6 +29,8 @@ def settings(profile="k_pop"):
         return json.loads(match.group(1))
     config = read("MAKE_K_POP_LYRICS_CONFIG")
     if profile != "k_pop":
+        if profile.endswith("_color") and profile != "k_pop_color":
+            config.update(read("MAKE_K_POP_COLOR_LYRICS_CONFIG"))
         config.update(read(f"MAKE_{profile.upper()}_LYRICS_CONFIG"))
     font_name = read("MAKE_MP4_LYRICS_FONT")
     presets = config.pop("font_presets")
@@ -1194,7 +1196,9 @@ def render_video(ffmpeg, mp3, image_path, output, args, config, rect, font_path=
             background = ImageOps.exif_transpose(opened).convert("RGB")
         song_title = None
         seed = 0
-        if cues and config.get("title_subtitle_text"):
+        if getattr(args, "no_title", False):
+            print("인트로 제목을 건너뛰어요 (--no_title).", flush=True)
+        elif cues and config.get("title_subtitle_text"):
             with mp3.open("rb") as source:
                 digest = hashlib.file_digest(source, "sha256").hexdigest()
             seed = song_color_seed(f"{mp3.stem}|{digest}")
@@ -1307,6 +1311,35 @@ def parse_rect(text):
     return values
 
 
+def normalize_cli_args(argv=None):
+    """`--option --no_title` 형태도 일반 플래그처럼 인식할 수 있게 인자를 정리해요."""
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    normalized = []
+    index = 0
+    after_double_dash = False
+    while index < len(tokens):
+        token = tokens[index]
+        if after_double_dash:
+            normalized.append(token)
+            index += 1
+            continue
+        if token == "--":
+            after_double_dash = True
+            normalized.append(token)
+            index += 1
+            continue
+        if (
+            token == "--option"
+            and index + 1 < len(tokens)
+            and tokens[index + 1] in ("--no_title", "--no-title")
+        ):
+            index += 1
+            continue
+        normalized.append(token)
+        index += 1
+    return normalized
+
+
 def main(profile="k_pop"):
     config = settings(profile)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1319,6 +1352,8 @@ def main(profile="k_pop"):
     length.add_argument("--option", choices=("1", "2", "3"), dest="named_option", help="1: 한 곡만, 2: 1시간 반복만, 3: 없는 가사 JSON만")
     length.add_argument("--single-pass", action="store_const", const="1", dest="named_option", help="옵션 1과 같아요")
     length.add_argument("--repeat-hour", action="store_const", const="2", dest="named_option", help="옵션 2와 같아요")
+    parser.add_argument("--no_title", "--no-title", action="store_true", dest="no_title",
+                        help="앞부분 인트로 제목과 부제를 표시하지 않아요 (--option --no_title 형식도 지원해요)")
     parser.add_argument("--force", action="store_true", help="기존 MP4를 새로 만들어요. 가사 JSON은 재사용해요")
     parser.add_argument("--offline", action="store_true", help="가사 인식과 자동 번역 없이 실행해요")
     parser.add_argument("--font", type=Path, help="가사에 사용할 폰트 파일 경로예요")
@@ -1328,7 +1363,7 @@ def main(profile="k_pop"):
     parser.add_argument("--compute-type", default=config["compute_type"])
     parser.add_argument("--translation-backend", choices=("local", "google"), default=config["translation_backend"],
                         help="가사 번역 방식 (기본: PC에서 번역, google: Google 번역으로 전송)")
-    args = parser.parse_args()
+    args = parser.parse_args(normalize_cli_args())
     if args.option and args.named_option:
         parser.error("숫자 옵션과 --option/--single-pass/--repeat-hour 중 하나만 사용해 주세요.")
     args.output_option = args.option or args.named_option
@@ -1345,6 +1380,8 @@ def main(profile="k_pop"):
             print(f"[시작] 옵션 2: 곡 전체를 반복해 {minutes:g}분을 넘는 MP4만 만들어요. 곡 사이에는 {gap}초 무음을 넣어요.", flush=True)
         else:
             print(f"[시작] 기본 실행: 한 곡 MP4와 {minutes:g}분을 넘는 반복 MP4를 모두 만들어요. 곡 사이에는 {gap}초 무음을 넣어요.", flush=True)
+    if args.no_title:
+        print("[옵션] 인트로 제목을 표시하지 않아요.", flush=True)
     if args.dry_run:
         print("[미리 확인] 실제 파일은 만들지 않아요.", flush=True)
     config["translation_backend"] = args.translation_backend

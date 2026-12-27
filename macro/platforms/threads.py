@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import re
 import requests
 from platforms.base import BaseUploader
 from upload_pause import upload_monotonic, upload_time
@@ -17,55 +18,53 @@ class ThreadsUploader(BaseUploader):
         self.access_token = CONFIG.get("META_ACCESS_TOKEN")
         self.threads_user_id = CONFIG.get("THREADS_USER_ID", "me")
 
+    def _wait_for_threads_date_grid(self, page, timeout_ms: int = 2500) -> bool:
+        """Threads 예약 날짜 그리드가 화면에 나타날 때까지 잠시 기다려요."""
+        date_grid = page.locator(
+            "[role='grid'][aria-label='날짜 선택'], "
+            "[role='grid'][aria-label*='date' i], "
+            "[role='grid']"
+        )
+        deadline = upload_time() + timeout_ms / 1000.0
+        while True:
+            if self._last_visible(date_grid) is not None:
+                return True
+            if upload_time() >= deadline:
+                return False
+            page.wait_for_timeout(200)
+
     def _configure_native_schedule(self, page, scheduled_at, composer=None) -> bool:
         """Threads 웹 작성 창의 자체 예약 기능을 설정합니다."""
         schedule_menu_labels = ["예약...", "예약…", "Schedule...", "Schedule…", "예약", "Schedule"]
-
-        trigger_selectors = [
-            "[aria-label='임시 저장본']",
-            "[aria-label='Drafts']",
-            "[aria-label='Draft']",
-            "[role='button'][aria-label*='임시 저장']",
-            "[role='button'][aria-label*='Draft' i], [role='button'][aria-label*='draft' i]",
-            "svg:has(path[d*='M12.994 15.506'])",
-            "[role='button']:has(svg path[d*='M12.994 15.506'])",
-            "[aria-label='더 보기']",
-            "[aria-label='More']",
-            "svg[aria-label='더 보기']",
-            "svg[aria-label='More']",
-            "svg:has(title:text-is('더 보기'))",
-            "svg:has(title:text-is('More'))",
-        ]
-        combined_selector = ", ".join(trigger_selectors)
-
-        # 1. 작성창(composer) 내부 또는 페이지 전체에서 후보 버튼 수집
-        candidates = []
-        if composer is not None:
-            try:
-                comp_locator = composer.locator(combined_selector)
-                for index in range(comp_locator.count()):
-                    candidates.append(comp_locator.nth(index))
-            except Exception:
-                pass
-
-        if not candidates:
-            try:
-                page_locator = page.locator(combined_selector)
-                for index in range(page_locator.count()):
-                    candidates.append(page_locator.nth(index))
-            except Exception:
-                pass
-
-        if not candidates:
-            self.logger.error("Threads [임시 저장본] 또는 [더 보기] 버튼을 찾지 못했어요. 즉시 게시하지 않고 중단해요.")
-            return False
+        direct_schedule_selector = ", ".join([
+            "[role='button'][aria-label='일정 만들기']",
+            "[aria-label='일정 만들기']",
+            "[role='button'][aria-label='예약']",
+            "[role='button'][aria-label='예약...']",
+            "[role='button'][aria-label='Schedule']",
+            "[role='button'][aria-label='Schedule post']",
+            "[role='button'][aria-label='Create schedule']",
+        ])
 
         menu_opened = False
-        for trigger in reversed(candidates):
+
+        # 0. 최신 Threads UI: 작성창 하단 [게시] 버튼 왼쪽의 시계 아이콘([일정 만들기]) 직접 클릭
+        direct_candidates = []
+        search_roots = [composer, page] if composer is not None else [page]
+        for root in search_roots:
+            try:
+                loc = root.locator(direct_schedule_selector)
+                for index in range(loc.count()):
+                    direct_candidates.append(loc.nth(index))
+            except Exception:
+                pass
+            if direct_candidates:
+                break
+
+        for trigger in reversed(direct_candidates):
             try:
                 if not trigger.is_visible():
                     continue
-
                 trigger.scroll_into_view_if_needed()
                 box = trigger.bounding_box()
                 if box:
@@ -75,15 +74,76 @@ class ThreadsUploader(BaseUploader):
                     )
                 else:
                     trigger.click(force=True)
-
-                page.wait_for_timeout(400)
-
-                # 메뉴 아이템이 노출되었는지 확인 및 클릭
-                if self._click_threads_menu_item(page, schedule_menu_labels, max_wait_ms=2500):
+                if self._wait_for_threads_date_grid(page, timeout_ms=2500):
                     menu_opened = True
                     break
             except Exception:
                 continue
+
+        # 1. 기존 UI fallback: 작성창 상단 [임시 저장본]/[더 보기] 메뉴에서 [예약...] 선택
+        if not menu_opened:
+            trigger_selectors = [
+                "[aria-label='임시 저장본']",
+                "[aria-label='저장된 게시물']",
+                "[aria-label='Drafts']",
+                "[aria-label='Draft']",
+                "[role='button'][aria-label*='임시 저장']",
+                "[role='button'][aria-label*='Draft' i], [role='button'][aria-label*='draft' i]",
+                "svg:has(path[d*='M12.994 15.506'])",
+                "[role='button']:has(svg path[d*='M12.994 15.506'])",
+                "[aria-label='더 보기']",
+                "[aria-label='More']",
+                "svg[aria-label='더 보기']",
+                "svg[aria-label='More']",
+                "svg:has(title:text-is('더 보기'))",
+                "svg:has(title:text-is('More'))",
+            ]
+            combined_selector = ", ".join(trigger_selectors)
+
+            candidates = []
+            if composer is not None:
+                try:
+                    comp_locator = composer.locator(combined_selector)
+                    for index in range(comp_locator.count()):
+                        candidates.append(comp_locator.nth(index))
+                except Exception:
+                    pass
+
+            if not candidates:
+                try:
+                    page_locator = page.locator(combined_selector)
+                    for index in range(page_locator.count()):
+                        candidates.append(page_locator.nth(index))
+                except Exception:
+                    pass
+
+            if not candidates:
+                self.logger.error("Threads [일정 만들기] 또는 [더 보기] 버튼을 찾지 못했어요. 즉시 게시하지 않고 중단해요.")
+                return False
+
+            for trigger in reversed(candidates):
+                try:
+                    if not trigger.is_visible():
+                        continue
+
+                    trigger.scroll_into_view_if_needed()
+                    box = trigger.bounding_box()
+                    if box:
+                        page.mouse.click(
+                            box["x"] + box["width"] / 2,
+                            box["y"] + box["height"] / 2,
+                        )
+                    else:
+                        trigger.click(force=True)
+
+                    page.wait_for_timeout(400)
+
+                    # 메뉴 아이템이 노출되었는지 확인 및 클릭
+                    if self._click_threads_menu_item(page, schedule_menu_labels, max_wait_ms=2500):
+                        menu_opened = True
+                        break
+                except Exception:
+                    continue
 
         if not menu_opened:
             # 마지막 fallback: JS로 직접 클릭 시도
@@ -99,7 +159,7 @@ class ThreadsUploader(BaseUploader):
                         const el = elements[i];
                         if (!visible(el)) continue;
                         const label = el.getAttribute('aria-label') || '';
-                        if (/임시\\s*저장본|Drafts?|더\\s*보기|More/i.test(label) || el.querySelector("path[d*='M12.994 15.506']")) {
+                        if (/일정\\s*만들기|임시\\s*저장본|저장된\\s*게시물|Drafts?|더\\s*보기|More|Schedule/i.test(label) || el.querySelector("path[d*='M12.994 15.506']")) {
                             const clickable = el.closest("[role='button'], button, [tabindex='0']") || el;
                             clickable.click();
                             clickable.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -109,13 +169,13 @@ class ThreadsUploader(BaseUploader):
                     return false;
                 }""")
                 page.wait_for_timeout(400)
-                if self._click_threads_menu_item(page, schedule_menu_labels, max_wait_ms=2500):
+                if self._wait_for_threads_date_grid(page, timeout_ms=1000) or self._click_threads_menu_item(page, schedule_menu_labels, max_wait_ms=2500):
                     menu_opened = True
             except Exception:
                 pass
 
         if not menu_opened:
-            self.logger.error("Threads [예약...] 메뉴를 열거나 찾지 못했어요. 즉시 게시하지 않고 중단해요.")
+            self.logger.error("Threads [일정 만들기] 또는 [예약...] 달력을 열지 못했어요. 즉시 게시하지 않고 중단해요.")
             return False
 
         page.wait_for_timeout(700)
@@ -453,7 +513,30 @@ class ThreadsUploader(BaseUploader):
             )
             return False
 
-        target_prefix = f"{scheduled_at.year}년 {scheduled_at.month}월 {scheduled_at.day}일"
+        month_names = (
+            "",
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        )
+        month_name = month_names[scheduled_at.month]
+        month_abbr = month_name[:3]
+        target_patterns = (
+            re.compile(rf"(?<!\d){scheduled_at.year}년\s*{scheduled_at.month}월\s*{scheduled_at.day}일"),
+            re.compile(rf"(?<!\d){scheduled_at.year}년\s*(?:{month_name}|{month_abbr})\.?\s*{scheduled_at.day}일", re.IGNORECASE),
+            re.compile(rf"\b(?:{month_name}|{month_abbr})\.?\s+{scheduled_at.day},?\s+{scheduled_at.year}\b", re.IGNORECASE),
+            re.compile(rf"\b{scheduled_at.day}\s+(?:{month_name}|{month_abbr})\.?\s+{scheduled_at.year}\b", re.IGNORECASE),
+            re.compile(rf"\b{scheduled_at.year}-{scheduled_at.month:02d}-{scheduled_at.day:02d}\b"),
+        )
         visible_grid = self._last_visible(date_grid)
         if visible_grid is None:
             self.logger.error("Threads 월 이동 후 [날짜 선택] 그리드를 찾지 못했어요.")
@@ -465,7 +548,7 @@ class ThreadsUploader(BaseUploader):
                 if not cell.is_visible() or cell.get_attribute("aria-disabled") == "true":
                     continue
                 cell_text = " ".join(cell.inner_text().split())
-                if target_prefix not in cell_text:
+                if not any(pattern.search(cell_text) for pattern in target_patterns):
                     continue
 
                 cell.scroll_into_view_if_needed()
@@ -542,12 +625,38 @@ class ThreadsUploader(BaseUploader):
                     return rect.width > 0 && rect.height > 0 &&
                         style.display !== 'none' && style.visibility !== 'hidden';
                 };
+                const monthMap = {
+                    january: 1, jan: 1,
+                    february: 2, feb: 2,
+                    march: 3, mar: 3,
+                    april: 4, apr: 4,
+                    may: 5,
+                    june: 6, jun: 6,
+                    july: 7, jul: 7,
+                    august: 8, aug: 8,
+                    september: 9, sep: 9, sept: 9,
+                    october: 10, oct: 10,
+                    november: 11, nov: 11,
+                    december: 12, dec: 12,
+                };
                 const headings = Array.from(document.querySelectorAll('h2, span'));
                 for (const heading of headings) {
                     if (!visible(heading)) continue;
                     const text = (heading.textContent || '').replace(/\s+/g, ' ').trim();
-                    const match = text.match(/^(\d{4})년\s*(\d{1,2})월$/);
+                    let match = text.match(/^(\d{4})년\s*(\d{1,2})월$/);
                     if (match) return { year: Number(match[1]), month: Number(match[2]) };
+
+                    match = text.match(/^(\d{4})년?\s+([A-Za-z]+)\.?$/);
+                    if (match) {
+                        const month = monthMap[match[2].toLowerCase()];
+                        if (month) return { year: Number(match[1]), month };
+                    }
+
+                    match = text.match(/^([A-Za-z]+)\.?\s+(\d{4})$/);
+                    if (match) {
+                        const month = monthMap[match[1].toLowerCase()];
+                        if (month) return { year: Number(match[2]), month };
+                    }
                 }
                 return null;
             }""")

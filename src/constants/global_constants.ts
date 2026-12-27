@@ -502,17 +502,17 @@ export const MAKE_K_POP_LYRICS_CONFIG = {
     ["#F0F9FF", "#7DD3FC"],
     ["#FAF5FF", "#E879F9"]
   ],
-  "title_max_font_ratio": 0.18,
+  "title_max_font_ratio": 0.42,
   "title_min_font_ratio": 0.04,
-  "title_subtitle_font_ratio": 0.042,
-  "title_subtitle_tracking_ratio": 0.08,
-  "title_subtitle_gap_px": 28,
-  "title_padding_x_ratio": 0.06,
+  "title_subtitle_font_ratio": 0.062,
+  "title_subtitle_tracking_ratio": 0.07,
+  "title_subtitle_gap_px": 36,
+  "title_padding_x_ratio": 0.04,
   "title_area_top_padding_px": 36,
   "title_area_bottom_padding_px": 36,
-  "title_extrude_depth_px": 5,
-  "title_shadow_offset_px": 10,
-  "title_shadow_blur_px": 11,
+  "title_extrude_depth_px": 7,
+  "title_shadow_offset_px": 12,
+  "title_shadow_blur_px": 14,
   "title_shadow_opacity": 0.28,
   "subtitle_extrude_depth_px": 3,
   "subtitle_shadow_offset_px": 6,
@@ -769,6 +769,27 @@ export const MAKE_K_POP_COLOR_LYRICS_CONFIG = {
   "subtitle_shadow_offset_px": 6,
   "subtitle_shadow_blur_px": 7,
   "subtitle_shadow_opacity": 0.26
+};
+
+/**
+ * make_eng_pop_color.py의 영어 곡 멤버별 컬러 코디드 가사 영상 전용 설정이에요.
+ * 화면 구성·테두리·반짝이·인트로 제목·싸인 등 나머지 공통 항목은 MAKE_K_POP_COLOR_LYRICS_CONFIG와 MAKE_K_POP_LYRICS_CONFIG를 공유해요.
+ * - input_folder/output_folder: macro/make_mp4 기준 입력·결과 폴더 경로예요. 바꾸면 음원 검색과 MP4 저장 위치가 달라져요.
+ * - source_language/target_language: 화면 상단 원문(en)과 하단 번역(ko)의 가사 JSON 키 이름이에요. 바꾸면 가사 표시 순서가 달라져요.
+ * - romanization_language: 원문(en)과 번역(ko) 사이에 표시할 발음 표기 가사 JSON 키 이름(pron)이에요. null이면 발음 줄을 표시하지 않아요.
+ * - source_label/target_label: 안내·오류 메시지에 표시할 원문·번역 언어 이름이에요.
+ * - deduplicate_same_translation: 원문(en)과 번역(ko)이 같은 구간에서 중복되는 번역 줄을 생략할지 여부(불리언)예요. true여도 pron이 원문과 다르면 발음 줄은 함께 표시해요.
+ * Python에서 JSON으로 읽으므로 객체 내부는 주석과 후행 쉼표 없이 JSON 문법을 유지해요.
+ */
+export const MAKE_ENG_POP_COLOR_LYRICS_CONFIG = {
+  "input_folder": "eng_pop_color",
+  "output_folder": "result/eng_pop_color",
+  "source_language": "en",
+  "target_language": "ko",
+  "romanization_language": "pron",
+  "source_label": "영어",
+  "target_label": "한글",
+  "deduplicate_same_translation": true
 };
 
 /**

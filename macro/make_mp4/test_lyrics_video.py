@@ -1237,6 +1237,56 @@ class LyricsTests(unittest.TestCase):
                 self.assertEqual(sum(length for _, length in timeline), duration)
                 self.assertTrue((work / "intro.png").is_file())
 
+    def test_no_title_cli_option_skips_intro_title_in_render_video(self):
+        self.assertEqual(video.normalize_cli_args(["--option", "--no_title"]), ["--no_title"])
+        self.assertEqual(video.normalize_cli_args(["1", "--option", "--no_title"]), ["1", "--no_title"])
+        self.assertEqual(video.normalize_cli_args(["--option", "1", "--no_title"]), ["--option", "1", "--no_title"])
+        self.assertEqual(video.normalize_cli_args(["--option", "--no-title"]), ["--no-title"])
+        self.assertEqual(video.normalize_cli_args(["--", "--option", "--no_title"]), ["--", "--option", "--no_title"])
+
+        ffmpeg = video.find_ffmpeg()
+        for profile in ("k_pop", "eng_pop"):
+            config = video.settings(profile)
+            font_path = video.find_font(config, None)
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                mp3 = folder / "song.mp3"
+                image = mp3.with_suffix(".png")
+                Image.new("RGB", (640, 360), "#f4f4f2").save(image)
+                subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=1", str(mp3)], check=True)
+                cue = (
+                    dict(start=0.0, end=1.0, ko="안녕", en="Hello")
+                    if profile == "k_pop"
+                    else dict(start=0.0, end=1.0, en="Hello", ko="안녕")
+                )
+                video.save_json(mp3.with_suffix(".lyrics.json"), dict(cues=[cue]))
+
+                def write_dummy_encode(_ffmpeg, _timeline, _audio_input, _duration, _config, _work, output_path):
+                    output_path.write_bytes(b"mp4")
+
+                argv_cases = [
+                    (["script", "--option", "--no_title", "--folder", str(folder)], None),
+                    (["script", "1", "--option", "--no_title", "--folder", str(folder)], "1"),
+                    (["script", "--option", "1", "--no_title", "--folder", str(folder)], "1"),
+                ]
+                for argv, expected_option in argv_cases:
+                    with patch.object(sys, "argv", argv), \
+                            patch.object(video, "find_ffmpeg", return_value=ffmpeg), \
+                            patch.object(video, "render_video") as render_mock, \
+                            patch.object(video, "repeat_video"):
+                        self.assertEqual(video.main(profile), 0)
+                    called_args = render_mock.call_args.args[4]
+                    self.assertTrue(called_args.no_title)
+                    self.assertEqual(called_args.output_option, expected_option)
+
+                args = argparse.Namespace(offline=True, prepare_only=False, font=None, rect=config["rect"], no_title=True)
+                with patch.object(video, "render_split_intro_frame") as intro_renderer, \
+                        patch.object(video, "encode_timeline", side_effect=write_dummy_encode) as encode_mock:
+                    video.render_video(ffmpeg, mp3, image, folder / "out.mp4", args, config, args.rect, font_path)
+                intro_renderer.assert_not_called()
+                timeline = encode_mock.call_args.args[1]
+                self.assertEqual([(path.name, length) for path, length in timeline], [("cue_0.png", Decimal(1))])
+
 
 if __name__ == "__main__":
     unittest.main()

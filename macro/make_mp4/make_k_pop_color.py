@@ -23,6 +23,7 @@ from lyrics_video import (
     folder_title_fonts,
     layout_intro_title_layers,
     mix_rgb,
+    normalize_cli_args,
     normalized_lyric_text,
     normalize_track,
     read_lyrics_data,
@@ -43,9 +44,9 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
-def color_settings():
+def color_settings(profile="k_pop_color"):
     """전역 상수에서 컬러 코디드 가사 영상 설정을 불러와요."""
-    return settings("k_pop_color")
+    return settings(profile)
 
 
 def find_lyrics_json(mp3):
@@ -756,14 +757,21 @@ def build_member_cards(members, member_colors, images_folder, font_path, config)
 
 def color_cue_languages(cue, config):
     """한 가사 구간에서 하단에 표시할 언어 순서를 정하고 중복 문장을 없애요."""
-    languages = list(cue_display_languages(cue, config))
-    romanization = config.get("romanization_language")
     source = config["source_language"]
     target = config["target_language"]
-    if romanization and romanization in languages:
+    romanization = config.get("romanization_language")
+    source_norm = normalized_lyric_text(cue[source])
+    target_norm = normalized_lyric_text(cue[target])
+    same_translation = bool(config.get("deduplicate_same_translation")) and source_norm == target_norm
+
+    languages = [source]
+    if romanization and isinstance(cue.get(romanization), str) and cue[romanization].strip():
         rom_norm = normalized_lyric_text(cue[romanization])
-        if rom_norm in (normalized_lyric_text(cue[source]), normalized_lyric_text(cue[target])):
-            languages.remove(romanization)
+        compare_targets = (source_norm,) if same_translation else (source_norm, target_norm)
+        if rom_norm not in compare_targets:
+            languages.append(romanization)
+    if not same_translation:
+        languages.append(target)
     return tuple(languages)
 
 
@@ -1102,7 +1110,8 @@ def load_color_song(mp3, lyrics_path, duration, config):
 
 def render_color_video(ffmpeg, mp3, lyrics_path, images_folder, output, args, config, font_path):
     """한 곡의 컬러 코디드 가사 MP4 영상을 만들어요."""
-    with tempfile.TemporaryDirectory(prefix="make_k_pop_color_") as directory:
+    folder_tag = Path(config.get("input_folder", "k_pop_color")).name
+    with tempfile.TemporaryDirectory(prefix=f"make_{folder_tag}_") as directory:
         work = Path(directory)
         source_wav = work / "source.wav"
         wav = work / "audio.wav"
@@ -1123,12 +1132,16 @@ def render_color_video(ffmpeg, mp3, lyrics_path, images_folder, output, args, co
             global_number("MAKE_POP_MERGE_TARGET_LOUDNESS_LUFS"),
             global_number("MAKE_POP_MERGE_MAX_TRUE_PEAK_DBTP"),
         )
-        song_title = extract_song_title(mp3.stem)
-        title_style = choose_title_style(song_title, config, font_path, seed)
-        print(
-            f"인트로 제목: {song_title} (폰트: {Path(title_style['title_font_path']).stem})",
-            flush=True,
-        )
+        if getattr(args, "no_title", False):
+            song_title = None
+            print("인트로 제목을 건너뛰어요 (--no_title).", flush=True)
+        else:
+            song_title = extract_song_title(mp3.stem)
+            title_style = choose_title_style(song_title, config, font_path, seed)
+            print(
+                f"인트로 제목: {song_title} (폰트: {Path(title_style['title_font_path']).stem})",
+                flush=True,
+            )
         timeline = render_color_track_frames(
             slots,
             cards,
@@ -1189,7 +1202,8 @@ def create_color_outputs(ffmpeg, mp3, lyrics_path, images_folder, result, args, 
     if not pending:
         return
 
-    with tempfile.TemporaryDirectory(prefix="k_pop_color_source_") as directory:
+    folder_tag = Path(config.get("input_folder", "k_pop_color")).name
+    with tempfile.TemporaryDirectory(prefix=f"{folder_tag}_source_") as directory:
         source = single
         if single in pending:
             render_color_video(ffmpeg, mp3, lyrics_path, images_folder, single, args, config, font_path)
@@ -1200,10 +1214,10 @@ def create_color_outputs(ffmpeg, mp3, lyrics_path, images_folder, result, args, 
             repeat_video(ffmpeg, source, hour, config["repeat_duration_seconds"], config=config)
 
 
-def main():
-    config = color_settings()
+def main(profile="k_pop_color", description=None):
+    config = color_settings(profile)
     root = Path(__file__).resolve().parent
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=description or __doc__)
     parser.add_argument(
         "option",
         nargs="?",
@@ -1232,12 +1246,19 @@ def main():
     length.add_argument("--single-pass", action="store_const", const="1", dest="named_option", help="한 곡 영상만 만들어요")
     length.add_argument("--repeat-hour", action="store_const", const="2", dest="named_option", help="1시간 반복 영상만 만들어요")
     length.add_argument("--both", action="store_const", const="both", dest="named_option", help="한 곡과 1시간 반복 영상을 모두 만들어요")
+    parser.add_argument(
+        "--no_title",
+        "--no-title",
+        action="store_true",
+        dest="no_title",
+        help="앞부분 인트로 제목과 부제를 표시하지 않아요 (--option --no_title 형식도 지원해요)",
+    )
     parser.add_argument("--force", action="store_true", help="이미 만든 MP4를 덮어써서 다시 만들어요")
     parser.add_argument("--dry-run", action="store_true", help="연결된 파일과 멤버 색상만 확인하고 영상은 만들지 않아요")
     parser.add_argument("--font", type=Path, help="멤버 이름과 가사에 사용할 폰트 파일 경로예요")
     parser.add_argument("--sign", type=Path, help="영상 오른쪽 아래에 넣을 싸인 PNG 파일 경로예요")
     parser.add_argument("--seed", type=int, help="멤버 색상을 정할 랜덤 시드를 직접 지정해요")
-    args = parser.parse_args()
+    args = parser.parse_args(normalize_cli_args())
 
     if args.option and args.named_option:
         parser.error("위치 옵션과 --option/--single-pass/--repeat-hour/--both 중 하나만 사용해 주세요.")
@@ -1253,6 +1274,8 @@ def main():
         print("[시작] 1시간 반복 컬러 코디드 가사 MP4만 만들어요.", flush=True)
     else:
         print("[시작] 한 곡과 1시간 반복 컬러 코디드 가사 MP4를 모두 만들어요.", flush=True)
+    if args.no_title:
+        print("[옵션] 인트로 제목을 표시하지 않아요.", flush=True)
     if args.dry_run:
         print("[미리 확인] 실제 파일은 만들지 않아요.", flush=True)
 

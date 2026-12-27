@@ -5,6 +5,7 @@
 - `make_mp4.py`: `merge_1hour` 폴더의 MP3·이미지로 가사 없는 `result/이름.mp4`를 만들어요. 기본으로 1시간을 넘도록 재생하고, `--option`으로 재생 횟수를 지정할 수 있어요.
 - `make_k_pop.py`: `k_pop` 폴더의 MP3·이미지로 한영 가사 영상과 1시간 반복 영상을 만들어요. 결과는 `result/k_pop`에 저장해요.
 - `make_k_pop_color.py`: `k_pop_color` 폴더의 MP3·가사 JSON과 `k_pop_color/images`의 멤버 사진으로 16:9 멤버별 컬러 코디드 가사 영상을 만들어요. 결과는 `result/k_pop_color`에 저장해요.
+- `make_eng_pop_color.py`: `eng_pop_color` 폴더의 MP3·가사 JSON과 `eng_pop_color/images`의 멤버 사진으로 `en` → `pron` → `ko` 순서의 16:9 멤버별 컬러 코디드 가사 영상을 만들어요. 결과는 `result/eng_pop_color`에 저장해요.
 - `make_eng_pop.py`: `eng_pop` 폴더의 MP3·이미지로 영어 또는 일본어 가사와 한글 번역을 넣어요. 결과는 `result/eng_pop`에 저장해요.
 - `make_dreamcore.py`는 `dreamcore` 폴더의 사진과 MP3로 드림코어 영상을 만들어요. 결과는 `result/dreacore`에 저장해요.
 
@@ -24,7 +25,7 @@ python .\make_k_pop_color.py --seed 1234  # 멤버 색상 랜덤 시드를 직�
 python .\make_k_pop_color.py 2            # 1시간 반복 영상을 만들어요
 ```
 
-- 1920×1080 16:9 가로 화면을 위아래 절반으로 나눠 위에는 멤버 사진과 한글·영어 이름(`한글 - 영어` 형식), 아래에는 `ko` → `rom` → `en` 가사를 표시해요. `ko`와 `en`이 같은 구간은 한 줄만 표시해요.
+- 1920×1080 16:9 가로 화면을 위아래 절반으로 나눠 위에는 멤버 사진과 한글·영어 이름(`한글 - 영어` 형식), 아래에는 `ko` → `rom` → `en` 가사를 표시해요. `ko`와 `en`이 같은 구간은 한 줄만 표시해요. 영어 곡용 `make_eng_pop_color.py`는 `eng_pop_color` 폴더에서 `en` → `pron` → `ko` 순서로 표시하고 결과를 `result/eng_pop_color`에 저장해요(`MAKE_ENG_POP_COLOR_LYRICS_CONFIG`).
 - 최초 가사가 시작되기 전 인트로 구간에는 파일명에서 `[앨범명]` 등을 제외한 노래 제목과 `COLOR CODED LYRICS` 문구를 2색 그라데이션과 입체 그림자로 표시해요. 제목 글꼴은 `title_fonts/en`(영문)과 `title_fonts/ko`(한글) 폴더 안의 폰트 중 곡별 랜덤 시드로 골라 적용해요(가사·멤버 이름 폰트는 고정 유지).
 - 곡마다 고유 랜덤 시드로 멤버별 고유 색상(검은색 제외)을 배정해요. 노래하는 멤버 사진은 컬러와 테두리로 강조하고, 쉬는 멤버는 흑백으로 처리해요.
 - 단독 파트는 해당 멤버 색상으로 가사를 표시하고, 2명 이상이 함께 부르거나 `all` 구간은 가사를 검은색으로 표시해요. `all` 구간에서는 모든 멤버 사진이 컬러로 나와요.

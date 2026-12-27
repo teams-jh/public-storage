@@ -107,21 +107,88 @@ class InstagramUploader(BaseUploader):
         self.logger.error("Instagram [AI 레이블 추가] 토글을 켜지 못했어요.")
         return False
 
-    def _open_create_post_dialog(self, page, create_target) -> bool:
-        """만들기 메뉴에서 게시물을 선택하고 파일 업로드 모달이 열릴 때까지 기다립니다."""
+    def _has_login_form(self, page) -> bool:
+        """로그인 입력창이 화면에 표시되어 있는지 확인합니다."""
         try:
-            create_target.locator("..").click()
+            login_inputs = page.locator("input[name='username'], input[name='password']")
+            return login_inputs.count() > 0 and login_inputs.first.is_visible()
         except Exception:
-            try:
-                create_target.click(force=True)
-            except Exception as error:
-                self.logger.error(f"Instagram 만들기 버튼을 누르지 못했어요: {error}")
-                return False
+            return False
 
-        page.wait_for_timeout(700)
+    def _find_create_button(self, page):
+        """사이드바의 새 게시물(게시물/만들기) 작성 버튼을 찾습니다."""
+        if self._has_login_form(page):
+            return None
+
+        selectors = (
+            # 개편된 Instagram 사이드바: '새로 만들기' 아래 직접 노출되는 [게시물] / [Post] 버튼
+            "a[href='#'] svg[aria-label='게시물'], "
+            "a[href='#'] svg[aria-label='Post'], "
+            "div[role='button'] svg[aria-label='게시물'], "
+            "div[role='button'] svg[aria-label='Post']",
+            # 기존 Instagram 사이드바: [만들기] / [새로운 게시물] / [Create] 버튼
+            "svg[aria-label='새로운 게시물'], "
+            "svg[aria-label='새 게시물'], "
+            "svg[aria-label='New post'], "
+            "svg[aria-label='만들기'], "
+            "svg[aria-label='Create'], "
+            "span:text-is('만들기'), "
+            "span:text-is('Create')",
+            # 링크 속성이 바뀐 경우의 게시물 아이콘 폴백
+            "svg[aria-label='게시물'], "
+            "svg[aria-label='Post']",
+        )
+        for selector in selectors:
+            locator = page.locator(selector)
+            try:
+                count = locator.count()
+            except Exception:
+                continue
+            for index in range(count):
+                candidate = locator.nth(index)
+                try:
+                    if candidate.is_visible():
+                        return candidate
+                except Exception:
+                    continue
+        return None
+
+    def _open_create_post_dialog(self, page, create_target) -> bool:
+        """새 게시물(또는 만들기 메뉴의 게시물)을 선택해 파일 업로드 모달을 엽니다."""
+        clicked = False
+        clickable = create_target.locator(
+            "xpath=ancestor-or-self::*[self::a or self::button or @role='button'][1]"
+        )
+        try:
+            clickable_target = clickable.first if clickable.count() > 0 else None
+        except Exception:
+            clickable_target = None
+
+        for target, use_force in (
+            (clickable_target, False),
+            (create_target.locator(".."), False),
+            (create_target, True),
+        ):
+            if target is None:
+                continue
+            try:
+                target.click(force=use_force)
+                clicked = True
+                break
+            except Exception:
+                continue
+
+        if not clicked:
+            self.logger.error("Instagram 만들기(게시물) 버튼을 누르지 못했어요.")
+            return False
+
         file_input = page.locator("div[role='dialog'] input[type='file'], input[type='file']")
-        if file_input.count() > 0:
+        try:
+            file_input.first.wait_for(state="attached", timeout=2000)
+            self.logger.info("Instagram 새 게시물 업로드 모달이 열렸어요.")
             return True
+        except Exception:
+            pass
 
         self.logger.info("만들기 메뉴에서 [게시물]을 선택해요...")
         post_option_clicked = False
@@ -597,7 +664,7 @@ class InstagramUploader(BaseUploader):
                 self.logger.info("Instagram 로그인 상태 확인 중...")
                 
                 # .env에 계정 정보가 있다면 자동 입력 시도
-                if self.username and self.password:
+                if self.username and self.password and not DISABLE_AUTO_LOGIN:
                     try:
                         user_field = page.locator("input[name='username']")
                         pass_field = page.locator("input[name='password']")
@@ -618,24 +685,18 @@ class InstagramUploader(BaseUploader):
                     self.log_wait_progress("Instagram 로그인 대기", attempt * 5, 180)
                     # '나중에 하기' / 'Not Now' 팝업 자동 클릭
                     try:
-                        not_now = page.locator("button:has-text('나중에 하기'), button:has-text('Not Now'), button:has-text('나중에')")
+                        not_now = page.locator(
+                            "button:has-text('나중에 하기'), button:has-text('Not Now'), button:has-text('나중에'), "
+                            "div[role='button']:text-is('나중에 하기'), div[role='button']:text-is('Not Now')"
+                        )
                         if not_now.count() > 0 and not_now.first.is_visible():
                             not_now.first.click()
                             page.wait_for_timeout(1000)
                     except Exception:
                         pass
 
-                    # 로그인 완료 지표 확인 (만들기 아이콘, 홈 아이콘, 프로필 등)
-                    create_btn = page.locator(
-                        "svg[aria-label='새로운 게시물'], "
-                        "svg[aria-label='새 게시물'], "
-                        "svg[aria-label='New post'], "
-                        "svg[aria-label='만들기'], "
-                        "svg[aria-label='Create'], "
-                        "span:text-is('만들기'), "
-                        "span:text-is('Create')"
-                    )
-                    if create_btn.count() > 0:
+                    # 로그인 완료 지표 확인 (사이드바 게시물/만들기 아이콘)
+                    if self._find_create_button(page) is not None:
                         logged_in = True
                         self.logger.info("Instagram 로그인 확인 완료!")
                         break
@@ -653,7 +714,10 @@ class InstagramUploader(BaseUploader):
 
                 # 팝업 및 이전 잔여 모달(친구 공유 모달 등) 자동 닫기 정리
                 try:
-                    not_now = page.locator("button:has-text('나중에 하기'), button:has-text('Not Now'), button:has-text('나중에')")
+                    not_now = page.locator(
+                        "button:has-text('나중에 하기'), button:has-text('Not Now'), button:has-text('나중에'), "
+                        "div[role='button']:text-is('나중에 하기'), div[role='button']:text-is('Not Now')"
+                    )
                     if not_now.count() > 0 and not_now.first.is_visible():
                         not_now.first.click()
                         page.wait_for_timeout(1000)
@@ -666,18 +730,9 @@ class InstagramUploader(BaseUploader):
                 except Exception:
                     pass
 
-                self.logger.info("만들기(+) 버튼 클릭 및 미디어 업로드 시도...")
-                create_btn = page.locator(
-                    "svg[aria-label='새로운 게시물'], "
-                    "svg[aria-label='새 게시물'], "
-                    "svg[aria-label='New post'], "
-                    "svg[aria-label='만들기'], "
-                    "svg[aria-label='Create'], "
-                    "span:text-is('만들기'), "
-                    "span:text-is('Create')"
-                )
-                if create_btn.count() > 0:
-                    create_target = create_btn.first
+                self.logger.info("만들기(게시물) 버튼 클릭 및 미디어 업로드 시도...")
+                create_target = self._find_create_button(page)
+                if create_target is not None:
                     if not self._open_create_post_dialog(page, create_target):
                         browser.close()
                         return False
