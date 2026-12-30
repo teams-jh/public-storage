@@ -1,7 +1,7 @@
 import os
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from platforms.base import BaseUploader
 from platforms.scheduling import (
@@ -9,7 +9,7 @@ from platforms.scheduling import (
     get_scheduled_at,
 )
 from config import (
-    CONFIG, SESSION_DIR, TIKTOK_SCHEDULE_MAX_DAYS, TIKTOK_SCHEDULE_MIN_MINUTES,
+    CONFIG, SESSION_DIR,
     get_media_type, LOGIN_TIMEOUT_SECONDS,
     get_dynamic_upload_timeout, get_media_size_mb,
     UPLOAD_FAILURE_BROWSER_HOLD_SECONDS,
@@ -21,18 +21,7 @@ class TikTokUploader(BaseUploader):
         self.access_token = CONFIG.get("TIKTOK_ACCESS_TOKEN")
 
     def _configure_native_schedule(self, page, scheduled_at: datetime) -> bool:
-        """TikTok Studio의 자체 예약 게시 기능을 설정합니다."""
-        wait_delta = scheduled_at - datetime.now()
-        if (
-            wait_delta < timedelta(minutes=TIKTOK_SCHEDULE_MIN_MINUTES)
-            or wait_delta > timedelta(days=TIKTOK_SCHEDULE_MAX_DAYS)
-        ):
-            self.logger.error(
-                f"TikTok 예약은 현재 시각에서 {TIKTOK_SCHEDULE_MIN_MINUTES}분~"
-                f"{TIKTOK_SCHEDULE_MAX_DAYS}일 사이만 설정할 수 있어요."
-            )
-            return False
-
+        """TikTok Studio 화면에서 예약 날짜와 시간을 선택해요."""
         for surface in [page, *page.frames]:
             if not self._select_tiktok_schedule_radio(surface):
                 continue
@@ -44,12 +33,21 @@ class TikTokUploader(BaseUploader):
 
             picker = self._get_visible_tiktok_schedule_picker(surface)
             if picker is None:
-                self.logger.error("TikTok 예약 날짜·시간 선택 영역을 찾지 못했어요.")
+                self.logger.error(
+                    f"TikTok에서 {scheduled_at:%Y-%m-%d} 날짜를 선택할 예약 영역을 찾지 못했어요."
+                )
                 return False
 
-            date_set = self._select_tiktok_schedule_date(surface, picker, scheduled_at)
+            try:
+                date_set = self._select_tiktok_schedule_date(surface, picker, scheduled_at)
+            except Exception:
+                self.logger.debug("TikTok 예약 날짜를 선택하는 중 오류가 생겼어요.", exc_info=True)
+                date_set = False
             if not date_set:
-                self.logger.error("TikTok 예약 달력에서 날짜를 선택하지 못했어요. 시간을 변경하지 않고 중단해요.")
+                self.logger.error(
+                    f"TikTok 달력에서 {scheduled_at:%Y-%m-%d} 날짜를 선택하지 못했어요. "
+                    "달력에서 선택할 수 있는 날짜를 확인해 주세요."
+                )
                 return False
             time_set = self._select_tiktok_schedule_time(surface, picker, scheduled_at)
             if not time_set:

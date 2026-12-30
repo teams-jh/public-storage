@@ -49,14 +49,6 @@ SCHEDULE_TIME_FORMAT = "%Y-%m-%d %H:%M"
 # 값을 늘려도 Instagram 계정/서비스 제한을 넘으면 예약 등록이 거절됩니다.
 INSTAGRAM_SCHEDULE_MAX_DAYS = 75
 
-# TikTok 웹 예약 기능이 허용하는 최소 예약 간격입니다. 단위는 분이며,
-# 이 값보다 가까운 시각은 TikTok에서 예약할 수 없어 즉시 게시 방지를 위해 실패 처리합니다.
-TIKTOK_SCHEDULE_MIN_MINUTES = 15
-
-# TikTok 웹 예약 기능이 허용하는 최대 예약 범위입니다. 단위는 일이며,
-# 이 값보다 먼 시각은 TikTok에서 예약할 수 없어 즉시 게시 방지를 위해 실패 처리합니다.
-TIKTOK_SCHEDULE_MAX_DAYS = 10
-
 # 네이버 클립 PC 웹 본문의 최대 길이입니다. 단위는 글자 수이며, 늘려도 서비스의 입력 제한은 바뀌지 않습니다.
 NAVER_CLIP_MAX_BODY_LENGTH = 300
 
