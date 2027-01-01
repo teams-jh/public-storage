@@ -601,6 +601,7 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
  * - members_images_folder: 입력 폴더 아래에서 멤버 사진 파일을 찾는 하위 폴더 이름이에요. 바꾸면 멤버 사진 검색 위치가 달라져요.
  * - width/height: 16:9 출력 영상 해상도(짝수 픽셀)예요. 높이면 선명도와 렌더링 시간이 함께 늘어요.
  * - top_half_ratio: 전체 높이 중 상단 멤버 사진 영역이 차지하는 비율(0~1)이에요. 0.5이면 위아래를 정확히 절반으로 나눠요.
+ * - member_grid_max_columns: 사진 한 줄에 배치할 최대 멤버 수(명)예요. 이 수를 넘으면 여러 줄에 고르게 나눠요. 값을 낮추면 같은 인원에서도 줄이 더 많아져요.
  * - divider_bar_height_px: 상단 사진 바로 아래에 표시하는 가로 강조 바의 높이(픽셀)예요. 늘리면 경계선이 두꺼워져요.
  * - active_tab_extension_px: 노래 중인 멤버 사진의 테두리가 가로 강조 바 아래로 내려오는 길이(픽셀)예요. 0이면 가로 바에 딱 맞게 정렬돼요.
  * - active_border_width_px: 노래 중인 멤버 사진 둘레에 그리는 컬러 테두리 두께(픽셀)예요. 늘리면 강조 테두리가 더 뚜렷해져요.
@@ -610,7 +611,7 @@ export const MAKE_TOTAL_MERGE_LYRICS_CONFIG = {
  * - active_inner_glow_px/active_inner_glow_opacity: 노래 중인 멤버 사진 안쪽 가장자리에 번지는 은은한 광채의 너비(픽셀)와 불투명도(0~1)예요.
  * - active_sparkle_count/active_sparkle_opacity: 활성 테두리 위에 배치하는 반짝이(4각 별빛) 개수와 불투명도(0~1)예요. 0이면 별빛을 그리지 않아요.
  * - divider_bar_gloss_mix: 가로 강조 바의 상단·대각 광택 그라데이션 밝기 비율(0~1)이에요. 높이면 바가 더 반짝여 보여요.
- * - member_divider_width_px: 나란히 배치된 멤버 사진 사이의 흰색 구분선 너비(픽셀)예요. 0이면 빈틈없이 이어 붙여요.
+ * - member_divider_width_px: 멤버 사진의 행과 열 사이를 나누는 구분선 두께(픽셀)예요. 0이면 빈틈없이 이어 붙여요.
  * - portrait_crop_center_y: 멤버 사진을 세로로 자를 때 기준이 되는 세로 중심 비율(0~1)이에요. 0.25처럼 낮추면 얼굴과 머리가 위쪽으로 잘리지 않아요.
  * - bottom_gradient_height_px: 가로 강조 바 아래로 퍼지는 은은한 그라데이션 높이(픽셀)예요. 늘리면 색 번짐이 아래로 더 길어져요.
  * - bottom_gradient_opacity/multi_gradient_opacity: 단독 멤버/다수(또는 all) 구간에서 그라데이션 시작 불투명도(0~1)예요. 높이면 상단 색 번짐이 진해져요.
@@ -662,6 +663,7 @@ export const MAKE_K_POP_COLOR_LYRICS_CONFIG = {
   "width": 1920,
   "height": 1080,
   "top_half_ratio": 0.5,
+  "member_grid_max_columns": 12,
   "divider_bar_height_px": 16,
   "active_tab_extension_px": 0,
   "active_border_width_px": 12,

@@ -403,7 +403,7 @@ def apply_active_bling_frame(card, base_rgb, config):
     return Image.alpha_composite(framed.convert("RGBA"), overlay).convert("RGB")
 
 
-def draw_active_frame_sparkles(canvas, slots, active_set, member_colors, photo_h, config):
+def draw_active_frame_sparkles(canvas, slots, active_set, member_colors, config):
     """반짝이 별빛을 전체 캔버스 최상위 레이어에 그려 테두리 바깥으로도 자연스럽게 빛나게 해요."""
     from PIL import Image
 
@@ -417,23 +417,24 @@ def draw_active_frame_sparkles(canvas, slots, active_set, member_colors, photo_h
     half_b = border_w / 2.0
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
 
-    for member, left, right in slots:
-        if member not in active_set:
+    for slot in slots:
+        if slot.member not in active_set:
             continue
-        slot_w = right - left
-        base_rgb = member_colors[member]
-        # 영상 바깥 모서리(0, width)에 닿는 변은 별끝이 잘리지 않게 안쪽 경계에 맞춰요.
-        left_x = border_w if left == 0 else left + half_b
-        right_x = right - border_w if right >= width else right - half_b
-        top_y = border_w
-        bottom_y = photo_h - half_b
+        slot_w = slot.right - slot.left
+        slot_h = slot.bottom - slot.top
+        base_rgb = member_colors[slot.member]
+        # 영상 바깥에 닿는 변은 별끝이 잘리지 않도록 안쪽으로 옮겨요.
+        left_x = slot.left + (border_w if slot.left == 0 else half_b)
+        right_x = slot.right - (border_w if slot.right >= width else half_b)
+        top_y = slot.top + (border_w if slot.top == 0 else half_b)
+        bottom_y = slot.bottom - half_b
         candidates = [
-            (left + slot_w * 0.24, top_y, border_w * 1.15),
-            (right_x, photo_h * 0.26, border_w * 1.30),
-            (left_x, photo_h * 0.62, border_w * 1.15),
-            (left + slot_w * 0.78, bottom_y, border_w * 1.25),
-            (right_x, photo_h * 0.78, border_w * 1.00),
-            (left_x, photo_h * 0.18, border_w * 0.95),
+            (slot.left + slot_w * 0.24, top_y, border_w * 1.15),
+            (right_x, slot.top + slot_h * 0.26, border_w * 1.30),
+            (left_x, slot.top + slot_h * 0.62, border_w * 1.15),
+            (slot.left + slot_w * 0.78, bottom_y, border_w * 1.25),
+            (right_x, slot.top + slot_h * 0.78, border_w * 1.00),
+            (left_x, slot.top + slot_h * 0.18, border_w * 0.95),
         ]
         for cx, cy, radius in candidates[:sparkle_count]:
             draw_four_point_sparkle(overlay, cx, cy, radius, base_rgb, sparkle_opacity)
@@ -546,6 +547,17 @@ def draw_member_name(card, member_name, member_color, font_path, config):
 
 
 @dataclass(frozen=True)
+class MemberSlot:
+    """사진 영역에서 멤버 카드가 차지하는 위치예요."""
+
+    member: str
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+
+@dataclass(frozen=True)
 class MemberCardSet:
     """멤버 한 명의 활성(컬러+테두리)·비활성(흑백)·인트로(컬러) 카드 묶음이에요."""
 
@@ -631,9 +643,27 @@ def draw_two_tone_divider_bar(canvas, top, bottom, color_a, color_b, config):
     canvas.paste(Image.fromarray(np.clip(bar, 0.0, 255.0).astype(np.uint8), mode="RGB"), (0, top))
 
 
+def draw_member_dividers(canvas, slots, divider_w, bg_rgb):
+    """멤버 사진 사이에 행과 열을 구분하는 선을 그려요."""
+    from PIL import ImageDraw
+
+    if divider_w <= 0:
+        return
+
+    draw = ImageDraw.Draw(canvas)
+    half_div = divider_w // 2
+    for previous, slot in zip(slots, slots[1:]):
+        if slot.top == previous.top:
+            x = slot.left - half_div
+            draw.rectangle((x, slot.top, x + divider_w - 1, slot.bottom - 1), fill=bg_rgb)
+        else:
+            y = slot.top - half_div
+            draw.rectangle((0, y, canvas.width - 1, y + divider_w - 1), fill=bg_rgb)
+
+
 def render_intro_frame(slots, cards, title, font_path, config, *, seed=0, sign_overlay=None):
     """최초 가사 시작 전 노래 제목과 COLOR CODED LYRICS를 보여 주는 인트로 프레임을 그려요."""
-    from PIL import Image, ImageColor, ImageDraw
+    from PIL import Image, ImageColor
 
     width = config["width"]
     height = config["height"]
@@ -647,15 +677,9 @@ def render_intro_frame(slots, cards, title, font_path, config, *, seed=0, sign_o
     color_b = style["color_b"]
 
     canvas = Image.new("RGB", (width, height), bg_rgb)
-    for member, left, _ in slots:
-        canvas.paste(cards[member].intro, (left, 0))
-
-    draw = ImageDraw.Draw(canvas)
-    divider_w = config["member_divider_width_px"]
-    if divider_w > 0:
-        half_div = divider_w // 2
-        for _, left, _ in slots[1:]:
-            draw.rectangle((left - half_div, 0, left - half_div + divider_w - 1, photo_h - 1), fill=bg_rgb)
+    for slot in slots:
+        canvas.paste(cards[slot.member].intro, (slot.left, slot.top))
+    draw_member_dividers(canvas, slots, config["member_divider_width_px"], bg_rgb)
 
     wash_color = mix_rgb(color_a, color_b, 0.35)
     draw_bottom_gradient(
@@ -704,6 +728,31 @@ def render_intro_frame(slots, cards, title, font_path, config, *, seed=0, sign_o
     return canvas
 
 
+def layout_member_slots(members, width, photo_h, max_columns):
+    """멤버 순서대로 사진 칸을 채우고, 각 행의 인원 차이를 한 명 이내로 맞춰요."""
+    if not members:
+        return []
+
+    row_count = (len(members) + max_columns - 1) // max_columns
+    members_per_row, extra_members = divmod(len(members), row_count)
+    columns = members_per_row + bool(extra_members)
+    slots = []
+    start = 0
+
+    for row in range(row_count):
+        row_size = members_per_row + (row < extra_members)
+        top = round(row * photo_h / row_count)
+        bottom = round((row + 1) * photo_h / row_count)
+        column_offset = (columns - row_size) / 2
+        for column, member in enumerate(members[start:start + row_size]):
+            left = round((column + column_offset) * width / columns)
+            right = round((column + column_offset + 1) * width / columns)
+            slots.append(MemberSlot(member, left, top, right, bottom))
+        start += row_size
+
+    return slots
+
+
 def build_member_cards(members, member_colors, images_folder, font_path, config):
     """멤버별 컬러·흑백 초상화 카드를 미리 만들어 프레임 렌더링 속도를 높여요."""
     from PIL import Image, ImageOps
@@ -712,19 +761,16 @@ def build_member_cards(members, member_colors, images_folder, font_path, config)
     height = config["height"]
     top_half_y = round(height * config["top_half_ratio"])
     photo_h = top_half_y - config["divider_bar_height_px"]
-    count = len(members)
+    slots = layout_member_slots(members, width, photo_h, config["member_grid_max_columns"])
     cards = {}
-    slots = []
 
-    for index, member in enumerate(members):
-        left = round(index * width / count)
-        right = round((index + 1) * width / count)
-        slot_w = right - left
+    for slot in slots:
+        member = slot.member
         image_path = find_member_image(images_folder, member, config)
         with Image.open(image_path) as opened:
             fitted = ImageOps.fit(
                 ImageOps.exif_transpose(opened).convert("RGB"),
-                (slot_w, photo_h),
+                (slot.right - slot.left, slot.bottom - slot.top),
                 method=Image.Resampling.LANCZOS,
                 centering=(0.5, config["portrait_crop_center_y"]),
             )
@@ -750,7 +796,6 @@ def build_member_cards(members, member_colors, images_folder, font_path, config)
         color_card = apply_active_bling_frame(color_card, member_colors[member], config)
         draw_member_name(gray_card, member, member_colors[member], font_path, config)
         cards[member] = MemberCardSet(active=color_card, gray=gray_card, intro=intro_card)
-        slots.append((member, left, right))
 
     return slots, cards
 
@@ -925,7 +970,7 @@ def render_color_frame(
     multi_rgb = ImageColor.getrgb(config["multi_member_color"])
     idle_bar_rgb = ImageColor.getrgb(config["idle_bar_color"])
 
-    song_members = [member for member, _, _ in slots]
+    song_members = [slot.member for slot in slots]
     if cue is None:
         active_set = set()
         accent_rgb = idle_bar_rgb
@@ -944,20 +989,13 @@ def render_color_frame(
             gradient_opacity = config["bottom_gradient_opacity"]
 
     canvas = Image.new("RGB", (width, height), bg_rgb)
-    for member, left, _ in slots:
-        if member not in active_set:
-            canvas.paste(cards[member].gray, (left, 0))
-
-    draw = ImageDraw.Draw(canvas)
-    divider_w = config["member_divider_width_px"]
-    if divider_w > 0:
-        half_div = divider_w // 2
-        for _, left, _ in slots[1:]:
-            draw.rectangle((left - half_div, 0, left - half_div + divider_w - 1, photo_h - 1), fill=bg_rgb)
-
-    for member, left, _ in slots:
-        if member in active_set:
-            canvas.paste(cards[member].active, (left, 0))
+    for slot in slots:
+        if slot.member not in active_set:
+            canvas.paste(cards[slot.member].gray, (slot.left, slot.top))
+    draw_member_dividers(canvas, slots, config["member_divider_width_px"], bg_rgb)
+    for slot in slots:
+        if slot.member in active_set:
+            canvas.paste(cards[slot.member].active, (slot.left, slot.top))
 
     draw_bottom_gradient(
         canvas,
@@ -971,20 +1009,21 @@ def render_color_frame(
 
     tab_ext = config["active_tab_extension_px"]
     if len(active_set) > 1 or tab_ext > 0:
-        for member, left, right in slots:
-            if member not in active_set:
+        for slot in slots:
+            if slot.member not in active_set or slot.bottom != photo_h:
                 continue
             draw_glossy_divider_bar(
                 canvas,
-                left,
+                slot.left,
                 photo_h,
-                right,
+                slot.right,
                 top_half_y + tab_ext,
-                member_colors[member],
+                member_colors[slot.member],
                 config,
             )
 
     if cue is not None:
+        draw = ImageDraw.Draw(canvas)
         pad_x = round(width * config["lyric_padding_x_ratio"])
         lyric_top = top_half_y + config["lyric_padding_top_px"]
         lyric_bottom = height - config["lyric_padding_bottom_px"]
@@ -1004,7 +1043,7 @@ def render_color_frame(
         sign_y = max(0, height - sign_overlay.height - config["sign_margin_bottom_px"])
         canvas.paste(sign_overlay, (sign_x, sign_y), sign_overlay)
 
-    canvas = draw_active_frame_sparkles(canvas, slots, active_set, member_colors, photo_h, config)
+    canvas = draw_active_frame_sparkles(canvas, slots, active_set, member_colors, config)
 
     return canvas
 

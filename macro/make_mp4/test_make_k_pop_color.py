@@ -276,6 +276,65 @@ class ColorLyricsTests(unittest.TestCase):
         no_rom = {"ko": "걸음마다", "en": "With every step,"}
         self.assertEqual(color_video.color_cue_languages(no_rom, config), ("ko", "en"))
 
+    def test_member_grid_keeps_order_and_balances_rows(self):
+        config = color_video.color_settings()
+        max_columns = config["member_grid_max_columns"]
+        self.assertEqual(max_columns, 12)
+        for count, expected_rows in ((12, [12]), (13, [7, 6]), (24, [12, 12]), (25, [9, 8, 8])):
+            with self.subTest(count=count):
+                members = [f"Member {index}" for index in range(count)]
+                slots = color_video.layout_member_slots(members, 1920, 524, max_columns)
+                self.assertEqual([slot.member for slot in slots], members)
+                row_tops = sorted({slot.top for slot in slots})
+                self.assertEqual([sum(slot.top == top for slot in slots) for top in row_tops], expected_rows)
+                self.assertEqual(slots[0].top, 0)
+                self.assertEqual(slots[-1].bottom, 524)
+                self.assertLessEqual(max(slot.right - slot.left for slot in slots) - min(
+                    slot.right - slot.left for slot in slots
+                ), 1)
+                for top in row_tops:
+                    row = [slot for slot in slots if slot.top == top]
+                    self.assertAlmostEqual(row[0].left, 1920 - row[-1].right, delta=1)
+
+    def test_large_member_grid_renders_in_both_color_video_profiles(self):
+        members = [f"Member {index + 1}" for index in range(24)]
+        with tempfile.TemporaryDirectory() as directory:
+            images = Path(directory)
+            for member in members:
+                Image.new("RGB", (100, 160), (80, 120, 220)).save(images / f"{member}.png")
+
+            for config in (color_video.color_settings(), eng_color_video.color_settings()):
+                with self.subTest(profile=config["input_folder"]):
+                    font_path = color_video.find_font(config, None)
+                    colors = color_video.assign_member_colors(members, config, seed=42)
+                    slots, cards = color_video.build_member_cards(members, colors, images, font_path, config)
+                    first, last = slots[0], slots[-1]
+                    self.assertEqual(cards[last.member].active.size, (160, 262))
+                    first_center = ((first.left + first.right) // 2, (first.top + first.bottom) // 2)
+                    last_center = ((last.left + last.right) // 2, (last.top + last.bottom) // 2)
+
+                    intro = color_video.render_intro_frame(slots, cards, "Grid", font_path, config)
+                    self.assertEqual(intro.getpixel(first_center), (80, 120, 220))
+                    self.assertEqual(intro.getpixel(last_center), (80, 120, 220))
+                    self.assertEqual(intro.getpixel((first_center[0], last.top)), (255, 255, 255))
+
+                    cue = {"ko": "가사", "en": "Lyrics", "members": [last.member]}
+                    solo = color_video.render_color_frame(slots, cards, colors, cue, font_path, config)
+                    self.assertEqual(len(set(solo.getpixel(first_center))), 1)
+                    self.assertGreater(len(set(solo.getpixel(last_center))), 1)
+                    with patch.object(color_video, "draw_four_point_sparkle") as sparkle:
+                        color_video.render_color_frame(slots, cards, colors, cue, font_path, config)
+                    self.assertTrue(sparkle.called)
+                    self.assertTrue(all(last.top <= call.args[2] < last.bottom for call in sparkle.call_args_list))
+
+                    duet = color_video.render_color_frame(
+                        slots, cards, colors, dict(cue, members=[first.member, last.member]), font_path, config
+                    )
+                    self.assertGreater(len(set(duet.getpixel(first_center))), 1)
+                    bar_y = last.bottom + config["divider_bar_height_px"] // 2
+                    self.assertEqual(len(set(duet.getpixel((first_center[0], bar_y)))), 1)
+                    self.assertGreater(len(set(duet.getpixel((last_center[0], bar_y)))), 1)
+
     def test_render_frame_applies_color_to_singing_members_grayscale_to_others_and_black_for_multi_or_all(self):
         config = color_video.color_settings()
         font_path = color_video.find_font(config, None)
@@ -295,8 +354,8 @@ class ColorLyricsTests(unittest.TestCase):
                 return max(pixel) - min(pixel) <= 2
 
             def sample_center_of(frame, slot_index):
-                _, left, right = slots[slot_index]
-                return frame.getpixel(((left + right) // 2, 160))
+                slot = slots[slot_index]
+                return frame.getpixel(((slot.left + slot.right) // 2, 160))
 
             original_text = ImageDraw.ImageDraw.text
             drawn = []
@@ -317,12 +376,12 @@ class ColorLyricsTests(unittest.TestCase):
             self.assertTrue(all(fill == member_colors["메이 - MAY"] for _, fill in drawn))
 
             # 활성 테두리는 단색이 아니라 그라데이션이고, 가로 바 아래로 삐져나오지 않아요.
-            _, active_left, active_right = slots[1]
+            active_left, active_right = slots[1].left, slots[1].right
             top_half_y = round(config["height"] * config["top_half_ratio"])
             top_edge_colors = {solo_frame.getpixel((x, 4)) for x in range(active_left + 4, active_right - 4, 8)}
             self.assertGreater(len(top_edge_colors), 5)
             self.assertEqual(
-                solo_frame.getpixel((slots[0][1] + 20, top_half_y + 2)),
+                solo_frame.getpixel((slots[0].left + 20, top_half_y + 2)),
                 solo_frame.getpixel((active_left + 20, top_half_y + 2)),
             )
 
